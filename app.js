@@ -95,7 +95,7 @@ async function boot(){const {data:{session}}=await sb.auth.getSession();$("loadi
  if(!session){$("login").hidden=false;$("app").hidden=true;return}
  const {data:p,error}=await sb.from("perfiles").select("*").eq("user_id",session.user.id).maybeSingle();
  if(error||!p||!p.activo){$("login").hidden=false;$("app").hidden=true;$("lge").textContent="Tu usuario no tiene acceso. Pídeselo a tu responsable.";await sb.auth.signOut();return}
- ME=p;$("login").hidden=true;$("app").hidden=false;
+ ME=p;$("login").hidden=true;$("app").hidden=false;{const wb=$("whoBox");if(isClub())wb.innerHTML='<span class="rolb">Comercial</span>';else wb.querySelector('[data-who="man"]').textContent=ROL[ME.rol]||"Manager"}
  const c=await sb.from("clubs").select("*").order("zona",{ascending:false}).order("nombre");CLUBS=c.data||[];
  const pr=await sb.from("productos").select("nombre,familia,img,alias,obligatorio,pack").eq("activo",true);
  if(pr.data&&pr.data.length)setCat(pr.data.map(x=>({p:x.nombre,f:x.familia,img:x.img,al:x.alias,ob:x.obligatorio,pk:x.pack})));
@@ -314,7 +314,7 @@ async function loadNet(silent){const r=await sb.from("recuentos").select("id,clu
  let L=[],AR=new Set();if(ids.length){try{L=await fetchAll(()=>sb.from("lineas").select("id,recuento_id,producto,familia,contado,cuadra,motivo,just_tipo,just_uds,regularizado,nota_manager,teoricos(teorico)").in("recuento_id",ids).order("id"))}catch(e){fail(e)}
   L.forEach(x=>{const t=Array.isArray(x.teoricos)?x.teoricos[0]:x.teoricos;x.t=t?.teorico??0});const a=await sb.rpc("arrastradas",{p_recuentos:ids});if(!a.error)AR=new Set(a.data.map(x=>x.linea_id))}
  let acc=[];const a=await sb.from("accesos").select("*").order("rol").order("nombre");acc=(a.data||[]).filter(x=>isOwner()||x.email!==ME.email);const p=await sb.from("perfiles").select("email");const reg=new Set((p.data||[]).map(x=>x.email));acc.forEach(a=>a.reg=reg.has(a.email.toLowerCase()));
- NET={last,L,acc,AR};if(!silent)net()}
+ const pc=await sb.from("personas_club").select("club_id,nombre").eq("activo",true);NET={last,L,acc,AR,pc:pc.data||[]};if(!silent)net()}
 /* vista conjunta: todos, AFE u Open Gym */
 const stPill=c=>!c.rc?'<span class="st ne">Sin recuento</span>':c.rc.estado==="validado"?'<span class="st ok">Revisado</span>':c.rc.estado==="enviado"?'<span class="st wa">Cerrado · por revisar</span>':`<span class="st ne">Contando${c.pe?" · faltan "+c.pe:""}</span>`;
 function groupHome(){if(!NET){$("s-home").innerHTML='<div class="empty">Cargando…</div>';loadNet(true).then(render);return}
@@ -377,6 +377,9 @@ function net(){if(!NET){$("s-net").innerHTML='<div class="empty">Cargando…</di
   body=`<div class="card"><b style="display:block;margin-bottom:8px">Añadir o cambiar un acceso</b><div class="frm"><input id="aNom" placeholder="Nombre (o nombre del club)"><input id="aEm" type="email" placeholder="Correo"><select id="aRol" class="full">${ROLOPT.map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select>
    ${ents.length>1?`<div class="full" style="display:flex;gap:6px;flex-wrap:wrap">${ents.map(x=>`<button class="btn sm" data-ent="${esc(x)}">Marcar ${esc(x)}</button>`).join("")}<button class="btn sm" data-ent="">Quitar todos</button></div>`:""}
    <div class="cks full" id="aClubs">${CLUBS.map(c=>`<label><input type="checkbox" value="${c.id}">${esc(c.nombre)}</label>`).join("")}</div><button class="btn y full" data-act="addacc">Guardar acceso</button></div></div>
+   <h2>Equipo por club</h2><p class="sub">Cada puesto va con el correo del club, así que no cambia aunque cambie la persona. Al entrar con ese correo, la app le da los permisos de su puesto. Los comerciales ponen su nombre al empezar a contar.</p>
+   ${ents.map(en=>`<div class="sgh" style="margin:14px 0 6px">${esc(en)}</div><div class="tclubs">${CLUBS.filter(c=>c.entidad===en).map(c=>{const slot=r=>acc.filter(a=>a.rol===r&&a.clubs.includes(c.id));const row=(r,l)=>{const L=slot(r);return`<div class="tr"><span class="tl">${l}</span>${L.length?L.map(a=>`<span class="te"><span class="tm">${esc(a.email)}</span>${a.reg?'<span class="st ok">Dentro</span>':`<button class="btn sm" data-inv="${esc(a.email)}" data-via="mail">Invitar</button>`}</span>`).join(""):'<span class="mu">Sin asignar</span>'}</div>`};const com=(NET.pc||[]).filter(p=>p.club_id===c.id).map(p=>p.nombre);return`<div class="tc"><b>${esc(c.nombre)}</b>${row("manager","Manager")}${row("asistente","Asistente")}${row("club","Cuenta del club")}<div class="tr"><span class="tl">Comerciales</span>${com.length?`<span>${com.map(esc).join(", ")}</span>`:'<span class="mu">Ponen su nombre al contar</span>'}</div></div>`}).join("")}</div>`).join("")}
+   <h2>Todos los accesos</h2>
    <div class="mem">${accS.map(a=>`<div class="mm"><div class="av r-${a.rol}">${esc(ini(a.nombre||a.email))}</div><div class="mi"><b>${esc(a.nombre||a.email)}</b><span>${ROL[a.rol]} · ${a.rol==="direccion"?"todos los clubs":a.clubs.map(id=>CLUBS.find(c=>c.id===id)?.nombre||id).join(", ")||"sin club"}</span><span class="mu">${esc(a.email)}</span></div><div class="ma">${a.reg?'<span class="st ok">Dentro</span>':'<span class="st ne">Pendiente</span>'}${a.email!==ME.email?`<button class="btn sm" data-edacc="${esc(a.email)}">Editar</button><button class="btn sm" data-delacc="${esc(a.email)}">Quitar</button>`:""}</div></div>`).join("")}</div>`}
  if(NV==="invitar"){const pend=acc.filter(a=>!a.reg);
   body=`<p class="sub">Cada persona tiene que estar dada de alta en <b>Miembros</b>. Su enlace le abre la app con el correo ya puesto, lista para crear su contraseña.</p>
