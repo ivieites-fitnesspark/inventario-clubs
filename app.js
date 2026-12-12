@@ -170,7 +170,10 @@ function home(){if(isGroup())return groupHome();const st=stats(),e=REC?.estado;c
 
 /* count */
 function count(){const q=NORM($("q").value);const R=ROWS;
- if(isGroup()||(isClub()&&REC?.estado==="contando"&&!fresh())){$("fchips").innerHTML="";$("grid").innerHTML=`<div class="empty" style="grid-column:1/-1">${isGroup()?"Para contar, elige arriba un club.":"Primero carga en <b>Inicio</b> la extracción de stock de hoy. Después podrás contar."}</div>`;const s=$("sug");if(s)s.hidden=true;return}
+ if(!REC||isGroup()||(isClub()&&REC.estado==="contando"&&!fresh())){$("fchips").innerHTML="";
+  suggest("q","sug",q,CAT.map(c=>({p:c.p,info:1,tag:`<span class="mu">${c.f==="VAD"?"VAD":"Nutri"}</span>`})));
+  const L=CAT.filter(c=>match(c.p,q)>=0);
+  $("grid").innerHTML=`<div class="card" style="grid-column:1/-1;border-left:4px solid var(--y)"><b>${isGroup()?"Para contar, elige arriba un club.":"Para contar, primero carga en Inicio la extracción de stock de hoy."}</b><div class="sub" style="margin:2px 0 0">Mientras, aquí tienes todos los productos del catálogo.</div></div>`+L.map(c=>`<div class="pc"><div class="im">${pic(c.p)}</div><b>${esc(c.p)}</b><div class="meta"><span>${c.f==="VAD"?"VAD":"Nutri"}</span></div></div>`).join("");return}
  const ch=[["pend","Por contar",R.filter(pend).length],["all","Todos",R.length],["ko","No cuadra",R.filter(ko).length],["VAD","VAD",R.filter(r=>r.familia==="VAD").length],["NUTRI","Nutri",R.filter(r=>r.familia==="NUTRI").length]];
  $("fchips").innerHTML=ch.map(([k,l,n])=>`<button class="chip" data-cf="${k}" aria-pressed="${cf===k}">${l}<i>${n}</i></button>`).join("");
  suggest("q","sug",q,R.map(r=>({p:r.producto,id:r.id,pend:pend(r),tag:pend(r)?'<span class="st ne">Por contar</span>':r.cuadra?'<span class="st ok">Cuadra</span>':'<span class="st ko">No cuadra</span>'})));
@@ -183,10 +186,10 @@ function count(){const q=NORM($("q").value);const R=ROWS;
 /* sugerencias al escribir: con 2 letras sale la lista; al tocar se abre la ficha */
 function suggest(inputId,boxId,q,items){const inp=$(inputId);if(!inp)return;let box=$(boxId);
  if(!box){box=document.createElement("div");box.id=boxId;box.className="sug";box.setAttribute("role","listbox");inp.closest(".srch").after(box)}
- if(document.activeElement!==inp||(q.length<2&&!(q===""&&inputId==="q"&&items.some(x=>x.pend)))){box.hidden=true;return}
- const L=q===""?items.filter(x=>x.pend).slice(0,8):items.map(x=>({...x,s:match(x.p,q)})).filter(x=>x.s>0).sort((a,b)=>(b.pend?1:0)-(a.pend?1:0)||b.s-a.s||a.p.localeCompare(b.p,"es")).slice(0,8);
- box.dataset.head=q===""?"Por contar":"";
- box.hidden=false;box.innerHTML=(box.dataset.head?`<div class="sgh">Por contar · toca uno para contarlo</div>`:"")+(L.length?L.map(x=>`<button role="option" ${x.id?`data-r="${x.id}"`:`data-catp="${esc(x.p)}"`} data-sug="1"><div class="im">${pic(x.p)}</div><b>${hl(x.p,q)}</b>${x.tag||""}</button>`).join(""):`<div class="mu" style="padding:10px 12px">Nada con «${esc(inp.value)}»${tab==="count"&&REC?.estado==="contando"?'. Si lo tienes en el club, usa «Añadir producto encontrado».':""}</div>`)}
+ if(document.activeElement!==inp||(q.length<2&&!(q===""&&inputId==="q"&&items.length))){box.hidden=true;return}
+ const L=q===""?(items.some(x=>x.pend)?items.filter(x=>x.pend):items).slice(0,40):items.map(x=>({...x,s:match(x.p,q)})).filter(x=>x.s>0).sort((a,b)=>(b.pend?1:0)-(a.pend?1:0)||b.s-a.s||a.p.localeCompare(b.p,"es")).slice(0,8);
+ box.dataset.head=q===""?(items.some(x=>x.pend)?"Por contar · toca uno para contarlo":items[0]?.info?"Catálogo · carga el stock para contar":"Todos los productos"):"";
+ box.hidden=false;box.innerHTML=(box.dataset.head?`<div class="sgh">${box.dataset.head}</div>`:"")+(L.length?L.map(x=>`<button role="option" ${x.id?`data-r="${x.id}"`:x.info?`data-cinfo="1"`:`data-catp="${esc(x.p)}"`} data-sug="1"><div class="im">${pic(x.p)}</div><b>${hl(x.p,q)}</b>${x.tag||""}</button>`).join(""):`<div class="mu" style="padding:10px 12px">Nada con «${esc(inp.value)}»${tab==="count"&&REC?.estado==="contando"?'. Si lo tienes en el club, usa «Añadir producto encontrado».':""}</div>`)}
 function hl(p,q){const n=NORM(p);const i=n.indexOf(q);if(i<0||n.length!==p.length)return esc(p);return esc(p.slice(0,i))+"<mark>"+esc(p.slice(i,i+q.length))+"</mark>"+esc(p.slice(i+q.length))}
 document.addEventListener("focusout",e=>{if(e.target.id==="q"||e.target.id==="cq")setTimeout(()=>{if(!document.activeElement?.closest?.(".sug")){const b=$(e.target.id==="q"?"sug":"csug");if(b)b.hidden=true}},200)});
 document.addEventListener("focusin",e=>{if(e.target.id==="q")count();if(e.target.id==="cq")cat()});
@@ -428,6 +431,7 @@ document.addEventListener("click",async e=>{const t=e.target;
  if(b.dataset.catp&&showPrice()){$("csug").hidden=true;priceSheet(b.dataset.catp);return}
  if(b.dataset.catp){const i=CAT.findIndex(c=>c.p===b.dataset.catp);$("csug").hidden=true;const el=$("cp-"+i);if(el){el.scrollIntoView({behavior:"smooth",block:"center"});el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),1600);const pi=el.querySelector("input");if(pi)setTimeout(()=>pi.focus(),400)}return}
  if(b.dataset.sug){const s=b.closest(".sug");if(s)s.hidden=true}
+ if(b.dataset.cinfo){toast(isGroup()?"Elige arriba un club para contar":"Primero carga en Inicio la extracción de stock de hoy");return}
  if(b.dataset.jt&&cur){const r=ROWS.find(x=>x.id===cur);if(!editable())return;const v=r.just_tipo===b.dataset.jt?null:b.dataset.jt;r.just_tipo=v;if(!v)r.just_uds=null;else if(r.just_uds==null&&canTeo())r.just_uds=absd(r);
   const {error}=await sb.from("lineas").update({just_tipo:v,just_uds:r.just_uds}).eq("id",r.id);if(error)fail(error);sheetRender();if(v){const j=$("jud");if(j&&r.just_uds==null)j.focus()}return}
  if(b.dataset.ent!=null){document.querySelectorAll("#aClubs input").forEach(i=>i.checked=b.dataset.ent?(i.checked||CLUBS.find(c=>c.id===i.value)?.entidad===b.dataset.ent):false);return}
