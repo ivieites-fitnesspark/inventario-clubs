@@ -278,3 +278,5 @@ input,select,textarea{background:#121214;border-color:#2a2a2d}
 input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;accent-color:var(--y);flex:none}
 .addacc{margin-top:14px}.addacc summary{cursor:pointer;list-style:none}.addacc summary::after{content:" +";color:var(--y)}.addacc[open] summary{margin-bottom:10px}
 .tr .te+.te{grid-column:2}
+.st.an{background:var(--chip);color:var(--fg)}
+.addm{margin:10px 0 4px;background:#0b0b0c;border:1px dashed #2c2c2e;border-radius:14px;padding:10px}.addm span{font-size:12.5px;color:var(--mu);display:block;margin-bottom:6px}.addm .frm{display:flex;gap:8px}.addm input{flex:1}

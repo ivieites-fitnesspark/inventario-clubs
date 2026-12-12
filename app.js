@@ -53,6 +53,9 @@ const showPrice=()=>isOwner()&&!preview;
 const blind=()=>!canTeo();
 const cnt=r=>r.contado, pend=r=>r.contado==null, tt=r=>TEO.get(r.id)??0;
 const dif=r=>pend(r)?0:(canTeo()?r.contado-tt(r):(r.cuadra?0:1));
+const hideRes=()=>blind()&&REC?.estado==="contando"&&ROWS.some(pend);
+const tagOf=r=>pend(r)?'<span class="st ne">Por contar</span>':hideRes()?'<span class="st an">Anotado</span>':r.cuadra?'<span class="st ok">Cuadra</span>':'<span class="st ko">No cuadra</span>';
+const canEditCount=r=>{if(!editable())return false;if(!blind()||REC.estado!=="contando")return true;if(hideRes())return true;return ko(r)&&(!r.recontado||r._rc)};
 const ko=r=>!pend(r)&&r.cuadra===false, why=r=>!!((r.just_tipo&&r.just_tipo!=="otro")||(r.motivo||"").trim());
 const JT={pedido:"Pedido recibido sin dar de alta",traspaso:"Traspaso entre clubs",regalo:"Regalo o promo",roto:"Roto o caducado",venta:"Vendido durante el recuento",otro:"Otro motivo"};
 const TASK={pedido:"Dar de alta en Resamania el pedido recibido",traspaso:"Registrar en Resamania el traspaso",regalo:"Dar de baja en Resamania como regalo o promo",roto:"Dar de baja en Resamania como roto o caducado",venta:"Comprobar que la venta está en Resamania",otro:"Revisar en Resamania"};
@@ -140,11 +143,17 @@ async function upload(txt,fname){const R=parseCSV(txt);const H=R[0].map(h=>h.tri
  const {error}=await sb.rpc("cargar_stock",{p_club:CLUB,p_archivo:fname,p_items:items});if(error)throw error;
  await loadClub();return{n:items.length,con:items.filter(a=>a.t>0).length,un:items.filter(a=>a.un).length}}
 
+
+/* si cuentan dos a la vez (ordenador y móvil), cada 15 s se trae lo que ha contado el otro */
+setInterval(async()=>{if(!REC||REC.estado!=="contando"||VIEW||isGroup()||document.visibilityState!=="visible"||!["home","count","rev"].includes(tab))return;
+ const {data,error}=await sb.from("lineas").select("id,contado,cuadra,recontado,contado_1").eq("recuento_id",REC.id);if(error||!data)return;let ch=false;
+ for(const x of data){const r=ROWS.find(y=>y.id===x.id);if(!r||r.id===cur)continue;if(r.contado!==x.contado||r.cuadra!==x.cuadra||r.recontado!==x.recontado){Object.assign(r,x);r._sv=x.contado;ch=true}}
+ if(ch&&!document.querySelector(".sug:not([hidden])"))render()},15000);
 /* nav */
 function go(t){tab=t;document.querySelectorAll("nav.tabs button").forEach(b=>{if(b.dataset.go===t)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
  document.querySelectorAll(".scr").forEach(s=>s.classList.toggle("on",s.id==="s-"+t));scrollTo(0,0);render()}
 function render(){document.querySelectorAll(".who button").forEach(b=>b.setAttribute("aria-pressed",(b.dataset.who==="com")===(blind())));
- const st=stats();$("b-count").hidden=!st.pe;$("b-count").textContent=st.pe;$("b-rev").hidden=!st.o;$("b-rev").textContent=st.o;({home,count,rev,cat,net})[tab]()}
+ const st=stats();$("b-count").hidden=!st.pe;$("b-count").textContent=st.pe;$("b-rev").hidden=!st.o||hideRes();$("b-rev").textContent=st.o;({home,count,rev,cat,net})[tab]()}
 const clubName=()=>CLUBS.find(c=>c.id===CLUB)?.nombre||"";
 
 /* home */
@@ -162,15 +171,16 @@ function home(){if(isGroup())return groupHome();const st=stats(),e=REC?.estado;c
  <div class="hhead"><div class="mu">${REC?new Date(REC.fecha+"T12:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"}):"Inventario semanal"}</div><h1>${esc(clubName())}</h1>${state}</div>
  <div class="bento">
   <button class="bx big" ${!REC||s2==="lock"?(canUp?'data-act="up"':"disabled"):closed||!st.pe?'data-go="rev"':'data-go="count"'}><span class="bl">Recuento</span><span class="bp num">${pct}<small>%</small></span><span class="bs">${REC?`${st.done} de ${st.n} contados`:"Sin empezar"}</span><span class="bc">${!REC||s2==="lock"?"Cargar el stock de hoy":closed?"Ver el recuento":st.pe?(st.done?"Seguir contando":"Empezar a contar"):st.o?"Justificar diferencias":"Validar y cerrar"}</span></button>
-  <div class="bx"><span class="bl">Cuadran</span><span class="bv num" style="color:var(--good)">${st.ok}</span></div>
-  <div class="bx"><span class="bl">No cuadran</span><span class="bv num ${st.k?"down":""}">${st.k}</span></div>
+  ${hideRes()?`<div class="bx"><span class="bl">Anotados</span><span class="bv num">${st.done}</span></div>
+  <div class="bx"><span class="bl">Por contar</span><span class="bv num">${st.pe}</span></div>`:`<div class="bx"><span class="bl">Cuadran</span><span class="bv num" style="color:var(--good)">${st.ok}</span></div>
+  <div class="bx"><span class="bl">No cuadran</span><span class="bv num ${st.k?"down":""}">${st.k}</span></div>`}
   <div class="bx info"><span class="bl">${REC?"Stock cargado":"Stock"}</span><span class="bt">${REC?dt.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"}):"Pendiente"}</span><span class="bl">${REC?.cuenta_nombre?"Cuenta "+esc(REC.cuenta_nombre):REC?"Falta quién cuenta":"Carga la extracción de Resamania"}</span></div>
-  <div class="bx wide ${st.o?"alert":""}"><span class="bl">Sin justificar${st.o?" · −25 % de prima":""}</span><span class="bv num ${st.o?"down":""}">${st.o}</span>${showPrice()&&REC?`<span class="bl">Diferencias reales a coste: <b>${money(st.e)}</b>${st.nop?` · ${st.nop} sin precio`:""}</span>`:""}</div>
+  <div class="bx wide ${st.o&&!hideRes()?"alert":""}"><span class="bl">Sin justificar${st.o&&!hideRes()?" · −25 % de prima":""}</span><span class="bv num ${st.o&&!hideRes()?"down":""}">${hideRes()?"—":st.o}</span>${showPrice()&&REC?`<span class="bl">Diferencias reales a coste: <b>${money(st.e)}</b>${st.nop?` · ${st.nop} sin precio`:""}</span>`:""}</div>
  </div>
   ${MULTI?`<h2>Tus clubs</h2><div class="mclubs">${MULTI.map(m=>{const s=!m.rc?'<span class="st ne">Sin recuento</span>':m.rc.estado==="validado"?'<span class="st ok">Revisado</span>':m.rc.estado==="enviado"?'<span class="st wa">Cerrado · por revisar</span>':`<span class="st ne">Contando${m.pe?" · faltan "+m.pe:""}</span>`;return`<button class="mc ${m.c.id===CLUB?"on":""}" data-sw="${m.c.id}"><b>${esc(m.c.nombre)}</b>${s}${m.tk&&!isClub()?`<span class="mu">${m.tk} tarea${m.tk>1?"s":""} de Resamania</span>`:""}</button>`}).join("")}</div>`:""}
  <h2>Domingo · por orden</h2><div class="steps">
-  <div class="step ${s1}"><div class="n">${ic(s1)||1}</div><div><b>Cargar el stock de Resamania</b><span>${REC&&(fr||closed)?`${st.n} productos · ${esc(REC.archivo||"")}`:"Justo antes de contar: descarga la extracción de stock del club y súbela"}</span>${REC&&e==="contando"&&!fr?'<span class="down">Esta extracción no es de hoy: descárgala de nuevo antes de contar</span>':""}</div><button class="btn sm ${s1==="now"?"y":""}" data-act="up" ${canUp?"":"disabled"}>${!REC||closed?"Cargar":"Volver a cargar"}</button></div>
-  <div class="step ${s2}"><div class="n">${ic(s2)||2}</div><div><b>Contar todo, producto a producto</b><span>${s2==="lock"?"Se desbloquea al cargar el stock de hoy":st.pe?`Faltan ${st.pe} por contar${blind()?" · a ciegas":""}`:"Todo contado"}</span></div><button class="btn sm ${s2==="now"?"y":""}" data-go="count" ${s2==="lock"?"disabled":""}>${st.pe&&!closed?"Contar":"Ver"}</button></div>
+  <div class="step ${s1}"><div class="n">${ic(s1)||1}</div><div><b>Cargar el stock de Resamania</b><span>${REC&&(fr||closed)?`${st.n} productos · ${esc(REC.archivo||"")}`:"Justo antes de contar: descarga la extracción de stock del club y súbela. Cuenta antes de abrir o después de cerrar: si se vende VAD mientras cuentas, saldrán diferencias falsas"}</span>${REC&&e==="contando"&&!fr?'<span class="down">Esta extracción no es de hoy: descárgala de nuevo antes de contar</span>':""}</div><button class="btn sm ${s1==="now"?"y":""}" data-act="up" ${canUp?"":"disabled"}>${!REC||closed?"Cargar":"Volver a cargar"}</button></div>
+  <div class="step ${s2}"><div class="n">${ic(s2)||2}</div><div><b>Contar todo, producto a producto</b><span>${s2==="lock"?"Se desbloquea al cargar el stock de hoy":st.pe?`Faltan ${st.pe} por contar${blind()?" · al terminar verás qué recontar":""}`:"Todo contado"}</span></div><button class="btn sm ${s2==="now"?"y":""}" data-go="count" ${s2==="lock"?"disabled":""}>${st.pe&&!closed?"Contar":"Ver"}</button></div>
   <div class="step ${s3}"><div class="n">${ic(s3)||3}</div><div><b>Justificar las diferencias</b><span>${s3==="lock"?"Cuando esté todo contado":st.o?`${st.o} sin justificar · sin justificar = −25 % de prima`:st.k?"Todas justificadas":"No hay diferencias"}</span></div><button class="btn sm ${s3==="now"?"y":""}" data-go="rev" ${s3==="lock"?"disabled":""}>Justificar</button></div>
   <div class="step ${s4}"><div class="n">${ic(s4)||4}</div><div><b>Validar y cerrar el recuento</b><span>${closed?`Cerrado${REC.enviado_at?" el "+new Date(REC.enviado_at).toLocaleDateString("es-ES",{weekday:"long",day:"numeric"})+" a las "+new Date(REC.enviado_at).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"}):""}`:"Lo hace quien cuenta, el mismo domingo. Queda terminado"}</span></div><button class="btn sm ${s4==="now"?"y":""}" data-go="rev" ${s4==="lock"?"disabled":""}>${closed?"Cerrado":"Cerrar"}</button></div>
  </div>
@@ -185,12 +195,12 @@ function count(){const q=NORM($("q").value);const R=ROWS;
   suggest("q","sug",q,CAT.map(c=>({p:c.p,info:1,tag:`<span class="mu">${c.f==="VAD"?"VAD":"Nutri"}</span>`})));
   const L=CAT.filter(c=>match(c.p,q)>=0);
   $("grid").innerHTML=`<div class="card" style="grid-column:1/-1;border-left:4px solid var(--y)"><b>${isGroup()?"Para contar, elige arriba un club.":"Para contar, primero carga en Inicio la extracción de stock de hoy."}</b><div class="sub" style="margin:2px 0 0">Mientras, aquí tienes todos los productos del catálogo.</div></div>`+L.map(c=>`<div class="pc"><div class="im">${pic(c.p)}</div><b>${esc(c.p)}</b><div class="meta"><span>${c.f==="VAD"?"VAD":"Nutri"}</span></div></div>`).join("");return}
- const ch=[["pend","Por contar",R.filter(pend).length],["all","Todos",R.length],["ko","No cuadra",R.filter(ko).length],["VAD","VAD",R.filter(r=>r.familia==="VAD").length],["NUTRI","Nutri",R.filter(r=>r.familia==="NUTRI").length]];
+ const ch=[["pend","Por contar",R.filter(pend).length],["all","Todos",R.length],...(hideRes()?[]:[["ko","No cuadra",R.filter(ko).length]]),["VAD","VAD",R.filter(r=>r.familia==="VAD").length],["NUTRI","Nutri",R.filter(r=>r.familia==="NUTRI").length]];
  $("fchips").innerHTML=ch.map(([k,l,n])=>`<button class="chip" data-cf="${k}" aria-pressed="${cf===k}">${l}<i>${n}</i></button>`).join("");
- suggest("q","sug",q,R.map(r=>({p:r.producto,id:r.id,pend:pend(r),tag:pend(r)?'<span class="st ne">Por contar</span>':r.cuadra?'<span class="st ok">Cuadra</span>':'<span class="st ko">No cuadra</span>'})));
+ suggest("q","sug",q,R.map(r=>({p:r.producto,id:r.id,pend:pend(r),tag:tagOf(r)})));
  const L=R.filter(r=>(q||cf==="all"||cf==="pend"&&pend(r)||cf==="ko"&&ko(r)||cf===r.familia)&&match(r.producto,q)>=0);
- $("grid").innerHTML=L.map(r=>{const p=pend(r);const cls=p?"":r.cuadra?"s-ok":"s-ko";
-  return`<button class="pc ${cls}" data-r="${r.id}"><div class="im">${pic(r.producto)}</div>${p?"":`<div class="q">${r.contado}</div>`}<b>${esc(r.producto)}</b><div class="meta"><span>${r.familia==="VAD"?"VAD":"Nutri"}${canTeo()?` · Res. ${tt(r)}`:""}</span>${p?'<span class="st ne">Por contar</span>':r.cuadra?'<span class="st ok">Cuadra</span>':'<span class="st ko">No cuadra</span>'}</div></button>`}).join("")
+ $("grid").innerHTML=L.map(r=>{const p=pend(r);const cls=p||hideRes()?"":r.cuadra?"s-ok":"s-ko";
+  return`<button class="pc ${cls}" data-r="${r.id}"><div class="im">${pic(r.producto)}</div>${p?"":`<div class="q">${r.contado}</div>`}<b>${esc(r.producto)}</b><div class="meta"><span>${r.familia==="VAD"?"VAD":"Nutri"}${canTeo()?` · Res. ${tt(r)}`:""}</span>${tagOf(r)}</div></button>`}).join("")
   +(REC?.estado==="contando"?`<button class="add" data-act="add"><span>+</span>Añadir producto<br>encontrado</button>`:"")
   +(!REC?`<div class="empty" style="grid-column:1/-1">Primero carga la extracción de Resamania en Inicio.</div>`:!L.length&&cf==="pend"?`<div class="empty" style="grid-column:1/-1">Todo contado. Ve a <b>Revisar</b> para enviar el recuento.</div>`:"")}
 
@@ -218,22 +228,24 @@ async function setWho(n){n=(n||"").trim();if(n.length<3){toast("Pon tu nombre y 
 const editable=()=>REC&&!VIEW&&(REC.estado==="contando"||(REC.estado==="enviado"&&canTeo())||ME.rol==="direccion");
 function openSheet(id){cur=id;sheetRender();$("scrim").classList.add("on");$("sheet").classList.add("on");setTimeout(()=>{const i=$("cin");const r=ROWS.find(x=>x.id===id);if(i&&r&&pend(r)&&editable())i.focus()},230)}
 function closeSheet(){$("scrim").classList.remove("on");$("sheet").classList.remove("on");cur=null;render()}
-function resHTML(r){if(ko(r)&&isArr(r))return`<span class="st wa">Arrastrada</span> <span class="mu">Es la misma diferencia del domingo pasado, que no se regularizó en Resamania. No hace falta justificarla: no resta prima al equipo.</span>`;return pend(r)?'<span class="mu">Cuenta las unidades y mete el número</span>':r.cuadra?'<span class="st ok">Cuadra</span>':`<span class="st ko">No cuadra</span> <span class="mu">${blind()?"Vuelve a contar. Si sigue igual, explica el motivo.":""}</span>`}
-function sheetRender(){const r=ROWS.find(x=>x.id===cur);if(!r)return;const p=pend(r),ed=editable();const d=canTeo()&&!p?r.contado-tt(r):0;
+function resHTML(r){if(!pend(r)&&hideRes())return'<span class="st an">Anotado</span> <span class="mu">Cuando termines de contar todo verás qué productos hay que volver a contar.</span>';if(blind()&&REC?.estado==="contando"&&ko(r)&&!r.recontado&&!isArr(r))return'<span class="st ko">No cuadra</span> <span class="mu">Vuelve a contarlo con calma. Solo se puede recontar una vez; si sigue igual, explica el motivo.</span>';if(ko(r)&&isArr(r))return`<span class="st wa">Arrastrada</span> <span class="mu">Es la misma diferencia del domingo pasado, que no se regularizó en Resamania. No hace falta justificarla: no resta prima al equipo.</span>`;return pend(r)?'<span class="mu">Cuenta las unidades y mete el número</span>':r.cuadra?'<span class="st ok">Cuadra</span>':`<span class="st ko">No cuadra</span> <span class="mu">${blind()?"Vuelve a contar. Si sigue igual, explica el motivo.":""}</span>`}
+function sheetRender(){const r=ROWS.find(x=>x.id===cur);if(!r)return;const p=pend(r),ed=canEditCount(r),edj=editable();const d=canTeo()&&!p?r.contado-tt(r):0;
  $("shc").innerHTML=`<div class="sh-top"><div class="im">${pic(r.producto)}</div><div><h3>${esc(r.producto)}</h3><div class="mu">${r.familia==="VAD"?"VAD":"Nutrición"}${r.sin_asociar?" · nombre de Resamania sin asociar":""}</div></div></div>
  <div class="cnt"><button data-k="-1" aria-label="Restar uno" ${ed?"":"disabled"}>−</button><input id="cin" inputmode="numeric" pattern="[0-9]*" placeholder="?" value="${p?"":r.contado}" aria-label="Unidades contadas" ${ed?"":"disabled"}><button class="p" data-k="1" aria-label="Sumar uno" ${ed?"":"disabled"}>+</button></div>
  ${ed?`<div class="quick"><button class="btn sm" data-k="5">+5</button><button class="btn sm" data-k="10">+10</button><button class="btn sm" data-k="0">Hay 0</button></div>`:""}
+ ${ed&&!p&&REC.estado==="contando"?`<div class="addm"><span>¿Hay más en otro sitio (almacén, vitrina)?</span><div class="frm"><input id="addn" inputmode="numeric" pattern="[0-9]*" placeholder="Unidades"><button class="btn sm y" data-act="sumar">Sumar a las ${r.contado}</button></div></div>`:""}
+ ${canTeo()&&r.recontado?`<div class="mu" style="margin:6px 0">Recontado: primer conteo ${r.contado_1??"—"} → ahora ${r.contado??"—"}</div>`:""}
  ${canTeo()?`<div class="mgr"><div><b>${tt(r)}</b><span>Resamania</span></div><div><b>${p?"—":r.contado}</b><span>Contado</span></div><div><b class="${d<0?"down":d>0?"up":""}">${p?"—":(d>0?"+":"")+d}</b><span>Diferencia</span></div></div>`:""}
  <div class="res" id="res">${resHTML(r)}</div>
- <div class="why" ${ko(r)&&!isArr(r)?"":"hidden"}><b class="jl">¿Por qué no cuadra?</b><div class="jt">${Object.entries(JT).map(([k,l])=>`<button class="chip" data-jt="${k}" aria-pressed="${r.just_tipo===k}" ${ed?"":"disabled"}>${l}</button>`).join("")}</div>
-  <div class="ju" ${r.just_tipo?"":"hidden"}><label for="jud">Unidades que explica</label><input id="jud" inputmode="numeric" pattern="[0-9]*" value="${r.just_uds??""}" placeholder="0" ${ed?"":"disabled"}></div>
-  <textarea id="wtx" class="${why(r)?"done":""}" placeholder="${r.just_tipo==="otro"||!r.just_tipo?"Explica qué ha pasado":"Detalle (opcional): nº de pedido, club del traspaso…"}" ${ed?"":"disabled"}>${esc(r.motivo||"")}</textarea>${why(r)?"":"<small>Sin justificar = −25 % de prima de calidad para todo el equipo</small>"}
+ <div class="why" ${ko(r)&&!isArr(r)&&!hideRes()?"":"hidden"}><b class="jl">¿Por qué no cuadra?</b><div class="jt">${Object.entries(JT).map(([k,l])=>`<button class="chip" data-jt="${k}" aria-pressed="${r.just_tipo===k}" ${edj?"":"disabled"}>${l}</button>`).join("")}</div>
+  <div class="ju" ${r.just_tipo?"":"hidden"}><label for="jud">Unidades que explica</label><input id="jud" inputmode="numeric" pattern="[0-9]*" value="${r.just_uds??""}" placeholder="0" ${edj?"":"disabled"}></div>
+  <textarea id="wtx" class="${why(r)?"done":""}" placeholder="${r.just_tipo==="otro"||!r.just_tipo?"Explica qué ha pasado":"Detalle (opcional): nº de pedido, club del traspaso…"}" ${edj?"":"disabled"}>${esc(r.motivo||"")}</textarea>${why(r)?"":"<small>Sin justificar = −25 % de prima de calidad para todo el equipo</small>"}
   ${canTeo()&&r.just_tipo?`<div class="jr ${real(r)?"down":"ok"}">${real(r)?`Diferencia real: ${real(r)} ud${real(r)>1?"s":""} sin explicar${showPrice()&&eur(r)!=null?" · "+money(eur(r)):""}`:"Diferencia justificada"}</div>`:""}</div>
  ${canTeo()?`<div class="why" style="margin-top:8px" ${ko(r)?"":"hidden"}><textarea id="ntx" class="done" placeholder="Nota del manager (opcional)">${esc(r.nota_manager||"")}</textarea></div>`:""}
- <div class="sh-nav"><button class="btn" data-sh="close">Cerrar</button><button class="btn y" data-sh="next">${ed?"Guardar y siguiente →":"Siguiente →"}</button></div>`}
+ <div class="sh-nav"><button class="btn" data-sh="close">Cerrar</button><button class="btn y" data-sh="next">${edj?"Guardar y siguiente →":"Siguiente →"}</button></div>`}
 let saveT=null;
-async function saveCount(v){const r=ROWS.find(x=>x.id===cur);const wasP=r._sv==null;const {data,error}=await sb.from("lineas").update({contado:v}).eq("id",r.id).select("contado,cuadra").single();
- if(error){fail(error);return}r.contado=data.contado;r.cuadra=data.cuadra;r._sv=data.contado;await loadArr();if(data.contado!=null){pop($("cin"),10);if(wasP&&!ROWS.some(x=>x._sv==null)){celebrate();toast("¡Todo contado! Ahora revisa las diferencias")}}if(cur===r.id){$("res").innerHTML=resHTML(r);document.querySelector("#shc .why").hidden=!ko(r)||isArr(r);const n=document.querySelectorAll("#shc .why")[1];if(n)n.hidden=!ko(r);
+async function saveCount(v){const r=ROWS.find(x=>x.id===cur);const wasP=r._sv==null;const upd={contado:v};if(blind()&&REC.estado==="contando"&&!hideRes()&&r._sv!=null&&!r.recontado&&r.cuadra===false){upd.contado_1=r._sv;upd.recontado=true;r._rc=true}const {data,error}=await sb.from("lineas").update(upd).eq("id",r.id).select("contado,cuadra").single();
+ if(error){fail(error);return}r.contado=data.contado;r.cuadra=data.cuadra;r._sv=data.contado;if(upd.recontado){r.recontado=true;r.contado_1=upd.contado_1}await loadArr();if(data.contado!=null){pop($("cin"),10);if(wasP&&!ROWS.some(x=>x._sv==null)){celebrate();toast("¡Todo contado! Ahora revisa las diferencias")}}if(cur===r.id){$("res").innerHTML=resHTML(r);document.querySelector("#shc .why").hidden=!ko(r)||isArr(r);const n=document.querySelectorAll("#shc .why")[1];if(n)n.hidden=!ko(r);
   if(canTeo()){const m=document.querySelectorAll(".mgr b");const d=r.contado==null?0:r.contado-tt(r);m[1].textContent=r.contado??"—";m[2].textContent=r.contado==null?"—":(d>0?"+":"")+d;m[2].className=d<0?"down":d>0?"up":""}}}
 function setCount(v,now){const r=ROWS.find(x=>x.id===cur);r.contado=v;const i=$("cin");if(i&&document.activeElement!==i)i.value=v??"";clearTimeout(saveT);saveT=setTimeout(()=>saveCount(v),now?0:450)}
 let wT=null;function saveWhy(field,val){const r=ROWS.find(x=>x.id===cur);const o0=stats().o;r[field]=val;{const st=stats();if(o0>0&&st.o===0&&!st.pe){celebrate();toast("Todo justificado. Ya puedes validar y cerrar")}}clearTimeout(wT);wT=setTimeout(async()=>{const {error}=await sb.from("lineas").update({[field]:val}).eq("id",r.id);if(error)fail(error)},500)}
@@ -245,7 +257,7 @@ function addSheet(){const have=new Set(ROWS.map(r=>r.producto));cur=null;
  fill();$("aq").addEventListener("input",fill);$("scrim").classList.add("on");$("sheet").classList.add("on")}
 
 /* review */
-function rev(){if(isGroup())return groupRev();const st=stats(),e=REC?.estado;const R=ROWS.filter(ko);
+function rev(){if(isGroup())return groupRev();if(hideRes()){$("s-rev").innerHTML=`<h1>Revisar</h1><div class="card empty">Primero termina de contar todo. Te faltan ${ROWS.filter(pend).length} productos. Luego aquí verás qué hay que volver a contar y justificar.</div>`;return}const st=stats(),e=REC?.estado;const R=ROWS.filter(ko);
  const jtxt=r=>[r.just_tipo?JT[r.just_tipo]+(r.just_uds!=null?` (${r.just_uds} ud${r.just_uds==1?"":"s"})`:""):"",(r.motivo||"").trim()].filter(Boolean).join(" · ");
  const list=R.map(r=>{const d=canTeo()?r.contado-tt(r):0;const cls=isArr(r)?"arr":!why(r)?"pen":justified(r)?"jus":"rea";return`<button class="rvi ${cls}" data-r="${r.id}"><div class="im">${pic(r.producto)}</div><div><b>${esc(r.producto)}</b><span>${blind()?"No cuadra":`Resamania ${tt(r)} · contado ${r.contado}`}</span><span class="w ${why(r)||isArr(r)?"mu":"down"}">${isArr(r)?"Arrastrada del domingo anterior · no se regularizó en Resamania":why(r)?esc(jtxt(r)):"Sin justificar"}</span>${canTeo()&&why(r)?`<span class="w ${real(r)?"down":"okc"}">${real(r)?`Real: ${real(r)} ud${real(r)>1?"s":""} sin explicar${showPrice()&&eur(r)!=null?" · "+money(eur(r)):""}`:"Justificada"}</span>`:""}${r.nota_manager?`<span class="w mu">Manager: ${esc(r.nota_manager)}</span>`:""}</div><div class="d ${blind()?"":d<0?"down":"up"}">${blind()?"":(d>0?"+":"")+d}</div></button>`}).join("");
  const TK=ROWS.filter(ko);
@@ -461,7 +473,7 @@ document.addEventListener("click",async e=>{const t=e.target;
  if(b.dataset.cf){cf=b.dataset.cf;count();return}
  if(b.dataset.ccf){ccf=b.dataset.ccf;cat();return}
  if(b.dataset.r){openSheet(b.dataset.r);return}
- if(b.dataset.k!=null&&cur){if(!editable())return;const r=ROWS.find(x=>x.id===cur);const k=+b.dataset.k;setCount(k===0?0:Math.max(0,(r.contado??0)+k));return}
+ if(b.dataset.k!=null&&cur){if(!canEditCount(ROWS.find(x=>x.id===cur)))return;const r=ROWS.find(x=>x.id===cur);const k=+b.dataset.k;setCount(k===0?0:Math.max(0,(r.contado??0)+k));return}
  if(b.dataset.sh==="close"){clearTimeout(saveT);closeSheet();return}
  if(b.dataset.sh==="next"){const r=ROWS.find(x=>x.id===cur);if(editable()&&pend(r)){$("res").innerHTML='<span class="st ko">Mete el número contado</span>';return}const n=nextPend();if(n){cur=n;sheetRender();$("sheet").scrollTop=0;setTimeout(()=>{const i=$("cin");if(i&&!i.disabled)i.focus()},50)}else closeSheet();return}
  if(b.dataset.addp){try{const {data,error}=await sb.rpc("anadir_producto",{p_recuento:REC.id,p_producto:b.dataset.addp,p_familia:FAM.get(b.dataset.addp)||"NUTRI"});if(error)throw error;await loadClub();cur=ROWS.find(x=>x.producto===b.dataset.addp)?.id;if(cur)sheetRender()}catch(err){fail(err)}return}
@@ -470,6 +482,7 @@ document.addEventListener("click",async e=>{const t=e.target;
  const a=b.dataset.act;if(!a)return;
  try{
  if(a==="up"){$("upF").click();return}
+  if(a==="sumar"){const r=ROWS.find(x=>x.id===cur);const n=parseInt($("addn").value,10);if(!r||!(n>0))return toast("Pon cuántas unidades más has encontrado",true);clearTimeout(saveT);const {data,error}=await sb.rpc("sumar_conteo",{p_linea:r.id,p_n:n});if(error)return fail(error);const d=Array.isArray(data)?data[0]:data;r.contado=d.contado;r.cuadra=d.cuadra;r._sv=d.contado;pop($("cin"),10);toast(`Sumadas ${n}: ahora ${d.contado}`);sheetRender();render();return}
  if(a==="add"){addSheet();return}
  if(a==="who"){whoSheet(null);return}
  if(a==="upstk"){let i=$("upS");if(!i){i=document.createElement("input");i.type="file";i.id="upS";i.multiple=true;i.accept=".csv,text/csv";i.hidden=true;document.body.appendChild(i);i.addEventListener("change",async e=>{const fs=[...e.target.files];e.target.value="";if(fs.length)await uploadStock(fs)})}i.click();return}
