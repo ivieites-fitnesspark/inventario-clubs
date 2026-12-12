@@ -57,8 +57,9 @@ const JT={pedido:"Pedido recibido sin dar de alta",traspaso:"Traspaso entre club
 const TASK={pedido:"Dar de alta en Resamania el pedido recibido",traspaso:"Registrar en Resamania el traspaso",regalo:"Dar de baja en Resamania como regalo o promo",roto:"Dar de baja en Resamania como roto o caducado",venta:"Comprobar que la venta está en Resamania",otro:"Revisar en Resamania"};
 /* diferencia real = la que no queda explicada por las unidades justificadas */
 const absd=r=>canTeo()&&!pend(r)?Math.abs(r.contado-tt(r)):0;
-const real=r=>!ko(r)?0:canTeo()?Math.max(0,absd(r)-(r.just_tipo?(r.just_uds||0):0)):(why(r)?0:1);
-const justified=r=>ko(r)&&why(r)&&(!canTeo()||real(r)===0);
+let ARR=new Set(),VIEW=null,HIST=[];const isArr=r=>ARR.has(r.id);
+const real=r=>!ko(r)||isArr(r)?0:canTeo()?Math.max(0,absd(r)-(r.just_tipo?(r.just_uds||0):0)):(why(r)?0:1);
+const justified=r=>ko(r)&&(isArr(r)||why(r)&&(!canTeo()||real(r)===0));
 const eur=r=>{const c=PRICE.get(r.producto);return c==null?null:real(r)*c};
 const money=v=>v==null?"—":v.toLocaleString("es-ES",{style:"currency",currency:"EUR"});
 /* precios: coste de compra SIN IVA + IVA % + PVP con IVA. Las diferencias se valoran a coste CON IVA. Central (UpGym) cobra un 6 % sobre la venta sin IVA */
@@ -67,7 +68,7 @@ function setPrices(list){PINFO=new Map(list.filter(x=>x.coste!=null||x.pvp!=null
 function margin(v){if(!v||v.coste==null||v.pvp==null)return null;const pvpSin=v.pvp/(1+v.iva/100);const rt=pvpSin*RT;const m=pvpSin-v.coste-rt;return{pvpSin,rt,m,pct:pvpSin?m/pvpSin:0,costeIva:v.coste*(1+v.iva/100)}}
 const num=s=>{const t=String(s??"").replace(/[^\d,.]/g,"").replace(",",".");return t===""?null:Math.round(parseFloat(t)*100)/100};
 const fmt2=v=>v==null?"":String(v.toFixed(2)).replace(".",",");
-function stats(){let k=0,f=0,s=0,o=0,pe=0,ok=0,j=0,rl=0,e=0,nop=0,tk=0;for(const r of ROWS){if(pend(r)){pe++;continue}if(r.cuadra===false){k++;if(canTeo()){const d=r.contado-tt(r);d<0?f-=d:s+=d}if(!why(r))o++;if(justified(r))j++;else rl++;const v=eur(r);if(v==null&&real(r))nop++;else e+=v||0;if(r.just_tipo&&!r.regularizado)tk++}else ok++}return{n:ROWS.length,k,f,s,o,pe,ok,j,rl,e,nop,tk,done:ROWS.length-pe}}
+function stats(){let k=0,f=0,s=0,o=0,pe=0,ok=0,j=0,rl=0,e=0,nop=0,tk=0,ar=0;for(const r of ROWS){if(pend(r)){pe++;continue}if(r.cuadra===false){k++;if(canTeo()){const d=r.contado-tt(r);d<0?f-=d:s+=d}if(isArr(r))ar++;else if(!why(r))o++;if(justified(r))j++;else rl++;const v=eur(r);if(v==null&&real(r))nop++;else e+=v||0;if(!r.regularizado)tk++}else ok++}return{n:ROWS.length,k,f,s,o,pe,ok,j,rl,e,nop,tk,ar,done:ROWS.length-pe}}
 
 /* auth */
 let firstTime=false;
@@ -108,18 +109,22 @@ function fillClubSel(){const ents=[...new Set(CLUBS.map(c=>c.entidad).filter(Boo
  const g=canGroups()?`<optgroup label="Vista conjunta"><option value="*ALL">★ Todos los clubs (${CLUBS.length})</option>${ents.length>1?ents.map(x=>`<option value="*${esc(x)}">★ ${esc(x)} (${CLUBS.filter(c=>c.entidad===x).length})</option>`).join(""):""}</optgroup>`:"";
  const by=ents.length>1?ents.map(x=>`<optgroup label="${esc(x)}">${CLUBS.filter(c=>c.entidad===x).map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join("")}</optgroup>`).join(""):CLUBS.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join("");
  $("club").innerHTML=g+by}
-async function loadClub(){REC=null;ROWS=[];TEO=new Map();CONF=false;localStorage.setItem("inv-club",CLUB);$("club").value=CLUB;
+async function fetchAll(mk){let out=[];for(let i=0;;i+=1000){const r=await mk().range(i,i+999);if(r.error)throw r.error;out=out.concat(r.data);if(r.data.length<1000)break}return out}
+async function loadArr(){ARR=new Set();if(!REC)return;const a=await sb.rpc("arrastradas",{p_recuentos:[REC.id]});if(!a.error)ARR=new Set(a.data.map(x=>x.linea_id))}
+async function loadClub(){REC=null;ROWS=[];TEO=new Map();CONF=false;ARR=new Set();HIST=[];localStorage.setItem("inv-club",CLUB);$("club").value=CLUB;
  if(isGroup()){PEOPLE=[];MULTI=null;await loadNet(true);return}
- const r=await sb.from("recuentos").select("*").eq("club_id",CLUB).order("fecha",{ascending:false}).limit(1).maybeSingle();if(r.error)return fail(r.error);REC=r.data;
+ const r=VIEW?await sb.from("recuentos").select("*").eq("id",VIEW).maybeSingle():await sb.from("recuentos").select("*").eq("club_id",CLUB).order("fecha",{ascending:false}).limit(1).maybeSingle();if(r.error)return fail(r.error);REC=r.data;
  if(REC){const l=await sb.from("lineas").select("*").eq("recuento_id",REC.id);if(l.error)return fail(l.error);ROWS=l.data.sort((a,b)=>b.familia.localeCompare(a.familia)||a.producto.localeCompare(b.producto,"es"));
-  if(canTeo()&&ROWS.length){const t=await sb.from("teoricos").select("linea_id,teorico").in("linea_id",ROWS.map(x=>x.id));if(!t.error)TEO=new Map(t.data.map(x=>[x.linea_id,x.teorico]))}}
+  if(canTeo()&&ROWS.length){const t=await sb.from("teoricos").select("linea_id,teorico").in("linea_id",ROWS.map(x=>x.id));if(!t.error)TEO=new Map(t.data.map(x=>[x.linea_id,x.teorico]))}
+  await loadArr()}
+ const h=await sb.rpc("resumen_semanas",{p_club:CLUB,p_n:26});HIST=h.error?[]:h.data;
  const pp=await sb.from("personas_club").select("id,nombre").eq("club_id",CLUB).eq("activo",true).order("nombre");PEOPLE=pp.data||[];
  MULTI=null;if(CLUBS.length>1&&CLUBS.length<=6)loadMulti()}
 /* resumen de todos sus clubs (managers y city managers con varios clubs) */
 async function loadMulti(){const r=await sb.from("recuentos").select("id,club_id,fecha,estado").in("club_id",CLUBS.map(c=>c.id)).order("fecha",{ascending:false});if(r.error)return;
  const last=new Map();for(const x of r.data)if(!last.has(x.club_id))last.set(x.club_id,x);
- let L=[];const ids=[...last.values()].map(x=>x.id);if(ids.length){const l=await sb.from("lineas").select("recuento_id,contado,just_tipo,regularizado").in("recuento_id",ids);L=l.data||[]}
- MULTI=CLUBS.map(c=>{const rc=last.get(c.id);const ls=rc?L.filter(x=>x.recuento_id===rc.id):[];return{c,rc,pe:ls.filter(x=>x.contado==null).length,tk:ls.filter(x=>x.just_tipo&&!x.regularizado).length}});if(tab==="home")home()}
+ let L=[];const ids=[...last.values()].map(x=>x.id);if(ids.length){const l=await sb.from("lineas").select("recuento_id,contado,cuadra,regularizado").in("recuento_id",ids);L=l.data||[]}
+ MULTI=CLUBS.map(c=>{const rc=last.get(c.id);const ls=rc?L.filter(x=>x.recuento_id===rc.id):[];return{c,rc,pe:ls.filter(x=>x.contado==null).length,tk:ls.filter(x=>x.contado!=null&&x.cuadra===false&&!x.regularizado).length}});if(tab==="home")home()}
 
 /* csv */
 function parseCSV(txt){const rows=[];for(const line of txt.replace(/^﻿/,"").split(/\r?\n/)){if(!line.trim())continue;const out=[];let cur="",q=false;for(let i=0;i<line.length;i++){const ch=line[i];if(q){if(ch==='"'){if(line[i+1]==='"'){cur+='"';i++}else q=false}else cur+=ch}else if(ch==='"')q=true;else if(ch===";"){out.push(cur);cur=""}else cur+=ch}out.push(cur);rows.push(out)}return rows}
@@ -204,17 +209,17 @@ async function setWho(n){n=(n||"").trim();if(n.length<3){toast("Pon tu nombre y 
  const {error}=await sb.from("recuentos").update({cuenta_nombre:n}).eq("id",REC.id);if(error)return fail(error);REC.cuenta_nombre=n;$("scrim").classList.remove("on");$("sheet").classList.remove("on");const a=whoAfter;whoAfter=null;if(a)a();else render()}
 
 /* sheet */
-const editable=()=>REC&&(REC.estado==="contando"||(REC.estado==="enviado"&&canTeo())||ME.rol==="direccion");
+const editable=()=>REC&&!VIEW&&(REC.estado==="contando"||(REC.estado==="enviado"&&canTeo())||ME.rol==="direccion");
 function openSheet(id){cur=id;sheetRender();$("scrim").classList.add("on");$("sheet").classList.add("on");setTimeout(()=>{const i=$("cin");const r=ROWS.find(x=>x.id===id);if(i&&r&&pend(r)&&editable())i.focus()},230)}
 function closeSheet(){$("scrim").classList.remove("on");$("sheet").classList.remove("on");cur=null;render()}
-function resHTML(r){return pend(r)?'<span class="mu">Cuenta las unidades y mete el número</span>':r.cuadra?'<span class="st ok">Cuadra</span>':`<span class="st ko">No cuadra</span> <span class="mu">${blind()?"Vuelve a contar. Si sigue igual, explica el motivo.":""}</span>`}
+function resHTML(r){if(ko(r)&&isArr(r))return`<span class="st wa">Arrastrada</span> <span class="mu">Es la misma diferencia del domingo pasado, que no se regularizó en Resamania. No hace falta justificarla: no resta prima al equipo.</span>`;return pend(r)?'<span class="mu">Cuenta las unidades y mete el número</span>':r.cuadra?'<span class="st ok">Cuadra</span>':`<span class="st ko">No cuadra</span> <span class="mu">${blind()?"Vuelve a contar. Si sigue igual, explica el motivo.":""}</span>`}
 function sheetRender(){const r=ROWS.find(x=>x.id===cur);if(!r)return;const p=pend(r),ed=editable();const d=canTeo()&&!p?r.contado-tt(r):0;
  $("shc").innerHTML=`<div class="sh-top"><div class="im">${pic(r.producto)}</div><div><h3>${esc(r.producto)}</h3><div class="mu">${r.familia==="VAD"?"VAD":"Nutrición"}${r.sin_asociar?" · nombre de Resamania sin asociar":""}</div></div></div>
  <div class="cnt"><button data-k="-1" aria-label="Restar uno" ${ed?"":"disabled"}>−</button><input id="cin" inputmode="numeric" pattern="[0-9]*" placeholder="?" value="${p?"":r.contado}" aria-label="Unidades contadas" ${ed?"":"disabled"}><button class="p" data-k="1" aria-label="Sumar uno" ${ed?"":"disabled"}>+</button></div>
  ${ed?`<div class="quick"><button class="btn sm" data-k="5">+5</button><button class="btn sm" data-k="10">+10</button><button class="btn sm" data-k="0">Hay 0</button></div>`:""}
  ${canTeo()?`<div class="mgr"><div><b>${tt(r)}</b><span>Resamania</span></div><div><b>${p?"—":r.contado}</b><span>Contado</span></div><div><b class="${d<0?"down":d>0?"up":""}">${p?"—":(d>0?"+":"")+d}</b><span>Diferencia</span></div></div>`:""}
  <div class="res" id="res">${resHTML(r)}</div>
- <div class="why" ${ko(r)?"":"hidden"}><b class="jl">¿Por qué no cuadra?</b><div class="jt">${Object.entries(JT).map(([k,l])=>`<button class="chip" data-jt="${k}" aria-pressed="${r.just_tipo===k}" ${ed?"":"disabled"}>${l}</button>`).join("")}</div>
+ <div class="why" ${ko(r)&&!isArr(r)?"":"hidden"}><b class="jl">¿Por qué no cuadra?</b><div class="jt">${Object.entries(JT).map(([k,l])=>`<button class="chip" data-jt="${k}" aria-pressed="${r.just_tipo===k}" ${ed?"":"disabled"}>${l}</button>`).join("")}</div>
   <div class="ju" ${r.just_tipo?"":"hidden"}><label for="jud">Unidades que explica</label><input id="jud" inputmode="numeric" pattern="[0-9]*" value="${r.just_uds??""}" placeholder="0" ${ed?"":"disabled"}></div>
   <textarea id="wtx" class="${why(r)?"done":""}" placeholder="${r.just_tipo==="otro"||!r.just_tipo?"Explica qué ha pasado":"Detalle (opcional): nº de pedido, club del traspaso…"}" ${ed?"":"disabled"}>${esc(r.motivo||"")}</textarea>${why(r)?"":"<small>Sin justificar = −25 % de prima de calidad para todo el equipo</small>"}
   ${canTeo()&&r.just_tipo?`<div class="jr ${real(r)?"down":"ok"}">${real(r)?`Diferencia real: ${real(r)} ud${real(r)>1?"s":""} sin explicar${showPrice()&&eur(r)!=null?" · "+money(eur(r)):""}`:"Diferencia justificada"}</div>`:""}</div>
@@ -222,7 +227,7 @@ function sheetRender(){const r=ROWS.find(x=>x.id===cur);if(!r)return;const p=pen
  <div class="sh-nav"><button class="btn" data-sh="close">Cerrar</button><button class="btn y" data-sh="next">${ed?"Guardar y siguiente →":"Siguiente →"}</button></div>`}
 let saveT=null;
 async function saveCount(v){const r=ROWS.find(x=>x.id===cur);const {data,error}=await sb.from("lineas").update({contado:v}).eq("id",r.id).select("contado,cuadra").single();
- if(error){fail(error);return}r.contado=data.contado;r.cuadra=data.cuadra;if(cur===r.id){$("res").innerHTML=resHTML(r);document.querySelector("#shc .why").hidden=!ko(r);const n=document.querySelectorAll("#shc .why")[1];if(n)n.hidden=!ko(r);
+ if(error){fail(error);return}r.contado=data.contado;r.cuadra=data.cuadra;await loadArr();if(cur===r.id){$("res").innerHTML=resHTML(r);document.querySelector("#shc .why").hidden=!ko(r)||isArr(r);const n=document.querySelectorAll("#shc .why")[1];if(n)n.hidden=!ko(r);
   if(canTeo()){const m=document.querySelectorAll(".mgr b");const d=r.contado==null?0:r.contado-tt(r);m[1].textContent=r.contado??"—";m[2].textContent=r.contado==null?"—":(d>0?"+":"")+d;m[2].className=d<0?"down":d>0?"up":""}}}
 function setCount(v,now){const r=ROWS.find(x=>x.id===cur);r.contado=v;const i=$("cin");if(i&&document.activeElement!==i)i.value=v??"";clearTimeout(saveT);saveT=setTimeout(()=>saveCount(v),now?0:450)}
 let wT=null;function saveWhy(field,val){const r=ROWS.find(x=>x.id===cur);r[field]=val;clearTimeout(wT);wT=setTimeout(async()=>{const {error}=await sb.from("lineas").update({[field]:val}).eq("id",r.id);if(error)fail(error)},500)}
@@ -236,18 +241,24 @@ function addSheet(){const have=new Set(ROWS.map(r=>r.producto));cur=null;
 /* review */
 function rev(){if(isGroup())return groupRev();const st=stats(),e=REC?.estado;const R=ROWS.filter(ko);
  const jtxt=r=>[r.just_tipo?JT[r.just_tipo]+(r.just_uds!=null?` (${r.just_uds} ud${r.just_uds==1?"":"s"})`:""):"",(r.motivo||"").trim()].filter(Boolean).join(" · ");
- const list=R.map(r=>{const d=canTeo()?r.contado-tt(r):0;const cls=!why(r)?"pen":justified(r)?"jus":"rea";return`<button class="rvi ${cls}" data-r="${r.id}"><div class="im">${pic(r.producto)}</div><div><b>${esc(r.producto)}</b><span>${blind()?"No cuadra":`Resamania ${tt(r)} · contado ${r.contado}`}</span><span class="w ${why(r)?"mu":"down"}">${why(r)?esc(jtxt(r)):"Sin justificar"}</span>${canTeo()&&why(r)?`<span class="w ${real(r)?"down":"okc"}">${real(r)?`Real: ${real(r)} ud${real(r)>1?"s":""} sin explicar${showPrice()&&eur(r)!=null?" · "+money(eur(r)):""}`:"Justificada"}</span>`:""}${r.nota_manager?`<span class="w mu">Manager: ${esc(r.nota_manager)}</span>`:""}</div><div class="d ${blind()?"":d<0?"down":"up"}">${blind()?"":(d>0?"+":"")+d}</div></button>`}).join("");
- const TK=ROWS.filter(r=>r.just_tipo&&ko(r));
- const tasks=!canTeo()||!TK.length?"":`<h2>Tareas del lunes en Resamania</h2><p class="sub">Corrige Resamania para que la semana que viene no vuelva a salir la misma diferencia. Marca cada una al hacerla.</p><div class="tl">${TK.map(r=>`<label class="tk ${r.regularizado?"done":""}"><input type="checkbox" data-reg="${r.id}" ${r.regularizado?"checked":""}><div><b>${TASK[r.just_tipo]}</b><span>${r.just_uds??"?"} ud${r.just_uds==1?"":"s"} de ${esc(r.producto)}${(r.motivo||"").trim()?" · "+esc(r.motivo.trim()):""}</span></div></label>`).join("")}</div>`;
+ const list=R.map(r=>{const d=canTeo()?r.contado-tt(r):0;const cls=isArr(r)?"arr":!why(r)?"pen":justified(r)?"jus":"rea";return`<button class="rvi ${cls}" data-r="${r.id}"><div class="im">${pic(r.producto)}</div><div><b>${esc(r.producto)}</b><span>${blind()?"No cuadra":`Resamania ${tt(r)} · contado ${r.contado}`}</span><span class="w ${why(r)||isArr(r)?"mu":"down"}">${isArr(r)?"Arrastrada del domingo anterior · no se regularizó en Resamania":why(r)?esc(jtxt(r)):"Sin justificar"}</span>${canTeo()&&why(r)?`<span class="w ${real(r)?"down":"okc"}">${real(r)?`Real: ${real(r)} ud${real(r)>1?"s":""} sin explicar${showPrice()&&eur(r)!=null?" · "+money(eur(r)):""}`:"Justificada"}</span>`:""}${r.nota_manager?`<span class="w mu">Manager: ${esc(r.nota_manager)}</span>`:""}</div><div class="d ${blind()?"":d<0?"down":"up"}">${blind()?"":(d>0?"+":"")+d}</div></button>`}).join("");
+ const TK=ROWS.filter(ko);
+ const ttxt=r=>{const d=r.contado-tt(r);const adj=`ajustar el stock de ${esc(r.producto)} a ${r.contado} uds (${d>0?"+":""}${d})`;
+  if(isArr(r))return[`Regularizar: viene del domingo anterior`,`Hay que ${adj}`];
+  if(r.just_tipo&&real(r)===0)return[TASK[r.just_tipo],`${r.just_uds??"?"} ud${r.just_uds==1?"":"s"} de ${esc(r.producto)}${(r.motivo||"").trim()?" · "+esc(r.motivo.trim()):""}`];
+  if(r.just_tipo)return[TASK[r.just_tipo]+" y ajustar el resto como merma",`${r.just_uds??0} uds por el motivo y ${real(r)} como merma · en total, ${adj}`];
+  return["Ajustar en Resamania como merma",`Hay que ${adj}`]};
+ const tasks=!canTeo()||!TK.length?"":`<h2>Tareas del lunes en Resamania</h2><p class="sub">Todas las diferencias se corrigen en Resamania, las justificadas por su motivo y las reales como merma. Así el domingo siguiente se empieza de cero. Si una no se regulariza, la semana que viene saldrá como «arrastrada» y contará como tarea no hecha del manager.</p><div class="tl">${TK.map(r=>{const [a,b]=ttxt(r);return`<label class="tk ${r.regularizado?"done":""}"><input type="checkbox" data-reg="${r.id}" ${r.regularizado?"checked":""} ${VIEW?"disabled":""}><div><b>${a}</b><span>${b}</span></div></label>`}).join("")}</div>`;
+ const hist=!HIST.length?"":`<h2>Historial de ${esc(clubName())}</h2><div class="hl">${HIST.map(h=>`<button class="hi ${REC&&h.recuento_id===REC.id?"on":""}" data-hist="${h.recuento_id}"><div><b>${new Date(h.fecha+"T12:00").toLocaleDateString("es-ES",{weekday:"short",day:"numeric",month:"short",year:"2-digit"})}</b><span class="mu">${h.cuenta_nombre?"Contó "+esc(h.cuenta_nombre):"—"}</span></div>${stPill({rc:h,pe:h.pendientes})}<div class="hn"><span><b class="${h.dif?"down":""}">${h.dif}</b> dif.</span><span><b class="${h.sin_justificar?"down":""}">${h.sin_justificar}</b> sin just.</span>${h.arrastradas?`<span><b class="warn">${h.arrastradas}</b> arrastr.</span>`:""}${canTeo()?`<span><b class="${h.uds_reales?"down":""}">${h.uds_reales}</b> uds reales</span>`:""}${h.eur_reales!=null?`<span><b class="${+h.eur_reales?"down":""}">${money(+h.eur_reales)}</b></span>`:""}${canTeo()&&h.estado!=="contando"&&h.regularizar?`<span class="down">${h.regularizar} sin regularizar</span>`:""}</div></button>`).join("")}</div>`;
  const est={contando:st.pe?`Faltan ${st.pe} productos por contar`:st.o?`Todo contado · faltan ${st.o} justificaciones`:"Todo contado y justificado: ya puedes validar y cerrar",enviado:"Cerrado por el club · falta la revisión del manager",validado:"Revisado por el manager"};
- $("s-rev").innerHTML=`<h1>Revisar · ${esc(clubName())}</h1><p class="sub">${REC?est[e]:"Sin recuento"}</p>
- <div class="kpis"><div class="kpi"><div class="v">${st.done}/${st.n}</div><div class="l">Contados</div></div><div class="kpi"><div class="v down">${st.k}</div><div class="l">No cuadran</div></div><div class="kpi"><div class="v ${st.o?"down":""}">${st.o}</div><div class="l">Sin justificar</div></div>${canTeo()?`<div class="kpi"><div class="v"><span class="warn">${st.j}</span> · <span class="down">${st.rl}</span></div><div class="l">Justificadas · reales</div></div><div class="kpi"><div class="v"><span class="down">−${st.f}</span> <span class="up">+${st.s}</span></div><div class="l">Uds. que faltan / sobran</div></div>`:""}${showPrice()?`<div class="kpi"><div class="v ${st.e?"down":""}">${money(st.e)}</div><div class="l">Reales a coste${st.nop?` · ${st.nop} sin precio`:""}</div></div>`:""}</div>
+ $("s-rev").innerHTML=`${VIEW?`<div class="card vb"><b>Estás viendo el recuento del ${new Date(REC.fecha+"T12:00").toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long"})}</b><span class="mu">Solo lectura</span><button class="btn sm y" data-hist="">Volver al actual</button></div>`:""}<h1>Revisar · ${esc(clubName())}</h1><p class="sub">${REC?est[e]:"Sin recuento"}</p>
+ <div class="kpis"><div class="kpi"><div class="v">${st.done}/${st.n}</div><div class="l">Contados</div></div><div class="kpi"><div class="v down">${st.k}</div><div class="l">No cuadran</div></div><div class="kpi"><div class="v ${st.o?"down":""}">${st.o}</div><div class="l">Sin justificar</div></div>${st.ar?`<div class="kpi"><div class="v warn">${st.ar}</div><div class="l">Arrastradas · no restan</div></div>`:""}${canTeo()?`<div class="kpi"><div class="v"><span class="warn">${st.j}</span> · <span class="down">${st.rl}</span></div><div class="l">Justificadas · reales</div></div><div class="kpi"><div class="v"><span class="down">−${st.f}</span> <span class="up">+${st.s}</span></div><div class="l">Uds. que faltan / sobran</div></div>`:""}${showPrice()?`<div class="kpi"><div class="v ${st.e?"down":""}">${money(st.e)}</div><div class="l">Reales a coste${st.nop?` · ${st.nop} sin precio`:""}</div></div>`:""}</div>
  ${REC?`<p class="sub">${REC.cuenta_nombre?`Cuenta: <b>${esc(REC.cuenta_nombre)}</b>`:"Todavía no se ha indicado quién cuenta."}${REC.estado==="contando"?` <button class="lnk" data-act="who">${REC.cuenta_nombre?"Cambiar":"Indicar"}</button>`:""}</p>`:""}
  <h2>Diferencias</h2>${R.length?`<div class="rv">${list}</div>`:`<div class="card empty">${st.done?"Sin diferencias. Todo cuadra.":"Aún no hay nada contado."}</div>`}
  ${st.o?`<div class="card" style="margin-top:12px;border-left:4px solid var(--bad)"><b>${st.o} diferencia${st.o>1?"s":""} sin justificar</b><div class="sub" style="margin:2px 0 0">Si se valida así, todo el equipo pierde el 25 % de la prima de calidad.</div></div>`:""}
  ${tasks}
- <div class="actions">${!REC?"":e==="contando"?`<button class="btn y" data-act="send">${CONF?"Cerrar igualmente (−25 % de prima)":"Validar y cerrar el recuento"}</button>${CONF?'<button class="btn" data-act="noconf">Volver a justificar</button>':""}`:e==="enviado"?(canVal()?`<button class="btn y" data-act="val">Dar el visto bueno · revisado</button>`:`<button class="btn" disabled>${canTeo()?"Lo revisa el manager":"Cerrado · lo revisa el manager"}</button>`):`<button class="btn" disabled>Revisado por el manager</button>`}${isOwner()&&REC&&e!=="contando"?'<button class="btn" data-act="reopen">Reabrir</button>':""}</div>
- <div class="msg" id="rmsg"></div>`}
+ <div class="actions">${!REC||VIEW?"":e==="contando"?`<button class="btn y" data-act="send">${CONF?"Cerrar igualmente (−25 % de prima)":"Validar y cerrar el recuento"}</button>${CONF?'<button class="btn" data-act="noconf">Volver a justificar</button>':""}`:e==="enviado"?(canVal()?`<button class="btn y" data-act="val">Dar el visto bueno · revisado</button>`:`<button class="btn" disabled>${canTeo()?"Lo revisa el manager":"Cerrado · lo revisa el manager"}</button>`):`<button class="btn" disabled>Revisado por el manager</button>`}${isOwner()&&REC&&e!=="contando"?'<button class="btn" data-act="reopen">Reabrir</button>':""}</div>
+ <div class="msg" id="rmsg"></div>${hist}`}
 
 /* catalogue */
 function cat(){const q=NORM($("cq").value);const ch=[["all","Todo",CAT.length],["VAD","VAD",CAT.filter(c=>c.f==="VAD").length],["NUTRI","Nutrición",CAT.filter(c=>c.f==="NUTRI").length]];
@@ -294,10 +305,10 @@ function calcP(){if(!PS)return;const v={coste:num($("pfC").value),iva:PS.iva,pvp
 /* network + team */
 async function loadNet(silent){const r=await sb.from("recuentos").select("id,club_id,fecha,estado,cuenta_nombre,enviado_at").order("fecha",{ascending:false});if(r.error)return fail(r.error);
  const last=new Map();for(const x of r.data)if(!last.has(x.club_id))last.set(x.club_id,x);const ids=[...last.values()].map(x=>x.id);
- let L=[];if(ids.length){const l=await sb.from("lineas").select("id,recuento_id,producto,familia,contado,cuadra,motivo,just_tipo,just_uds,regularizado,nota_manager").in("recuento_id",ids);L=l.data||[];
-  const t=await sb.from("teoricos").select("linea_id,teorico").in("linea_id",L.map(x=>x.id));const T=new Map((t.data||[]).map(x=>[x.linea_id,x.teorico]));L.forEach(x=>x.t=T.get(x.id)??0)}
+ let L=[],AR=new Set();if(ids.length){try{L=await fetchAll(()=>sb.from("lineas").select("id,recuento_id,producto,familia,contado,cuadra,motivo,just_tipo,just_uds,regularizado,nota_manager,teoricos(teorico)").in("recuento_id",ids).order("id"))}catch(e){fail(e)}
+  L.forEach(x=>{const t=Array.isArray(x.teoricos)?x.teoricos[0]:x.teoricos;x.t=t?.teorico??0});const a=await sb.rpc("arrastradas",{p_recuentos:ids});if(!a.error)AR=new Set(a.data.map(x=>x.linea_id))}
  let acc=[];const a=await sb.from("accesos").select("*").order("rol").order("nombre");acc=(a.data||[]).filter(x=>isOwner()||x.email!==ME.email);const p=await sb.from("perfiles").select("email");const reg=new Set((p.data||[]).map(x=>x.email));acc.forEach(a=>a.reg=reg.has(a.email.toLowerCase()));
- NET={last,L,acc};if(!silent)net()}
+ NET={last,L,acc,AR};if(!silent)net()}
 /* vista conjunta: todos, AFE u Open Gym */
 const stPill=c=>!c.rc?'<span class="st ne">Sin recuento</span>':c.rc.estado==="validado"?'<span class="st ok">Revisado</span>':c.rc.estado==="enviado"?'<span class="st wa">Cerrado · por revisar</span>':`<span class="st ne">Contando${c.pe?" · faltan "+c.pe:""}</span>`;
 function groupHome(){if(!NET){$("s-home").innerHTML='<div class="empty">Cargando…</div>';loadNet(true).then(render);return}
@@ -307,14 +318,14 @@ function groupHome(){if(!NET){$("s-home").innerHTML='<div class="empty">Cargando
  $("s-home").innerHTML=`<div class="me" style="justify-content:space-between;margin-bottom:10px"><span>${esc(ME.nombre||ME.email)} · ${ROL[ME.rol]}</span><button id="logout">Salir</button></div>
  <div class="hero"><div class="ring" style="--p:${pct}"><div><b>${T.cl}</b><span>de ${rows.length}<br>cerrados</span></div></div><div><h1>${esc(name)}</h1><p>${T.rv} revisados por el manager · ${rows.length-T.cl} sin cerrar</p></div></div>
  <div class="kpis"><div class="kpi"><div class="v down">${T.k}</div><div class="l">Diferencias</div></div><div class="kpi"><div class="v down">${T.rl}</div><div class="l">Uds. reales sin explicar</div></div><div class="kpi"><div class="v ${T.o?"down":""}">${T.o}</div><div class="l">Sin justificar · ${T.pen} clubs −25 %</div></div>${showPrice()?`<div class="kpi"><div class="v ${T.e?"down":""}">${money(T.e)}</div><div class="l">Reales a coste</div></div>`:""}</div>
- <h2>Clubs</h2><p class="sub">Primero los que más pierden. Toca uno para entrar.</p><div class="gclubs">${order.map(c=>`<button class="gc ${c.entidad==="Open Gym"?"og":"afe"}" data-sw="${c.id}"><div class="gt"><b>${esc(c.nombre)}</b><small>${esc(c.entidad||"")}</small></div>${stPill(c)}<div class="gn"><span><b class="${c.k?"down":""}">${c.k}</b> dif.</span><span><b class="${c.rl?"down":""}">${c.rl}</b> reales</span><span><b class="${c.o?"down":""}">${c.o}</b> sin just.</span>${showPrice()?`<span><b class="${c.e?"down":""}">${c.e?money(c.e):"0 €"}</b></span>`:""}</div>${c.rc?.cuenta_nombre?`<small class="mu">Contó ${esc(c.rc.cuenta_nombre)}</small>`:""}</button>`).join("")}</div>`}
+ <h2>Clubs</h2><p class="sub">Primero los que más pierden. Toca uno para entrar.</p><div class="gclubs">${order.map(c=>`<button class="gc ${c.entidad==="Open Gym"?"og":"afe"}" data-sw="${c.id}"><div class="gt"><b>${esc(c.nombre)}</b><small>${esc(c.entidad||"")}</small></div>${stPill(c)}<div class="gn"><span><b class="${c.k?"down":""}">${c.k}</b> dif.</span><span><b class="${c.rl?"down":""}">${c.rl}</b> reales</span><span><b class="${c.o?"down":""}">${c.o}</b> sin just.</span>${c.ar?`<span><b class="warn">${c.ar}</b> arrastr. · manager</span>`:""}${showPrice()?`<span><b class="${c.e?"down":""}">${c.e?money(c.e):"0 €"}</b></span>`:""}</div>${c.rc?.cuenta_nombre?`<small class="mu">Contó ${esc(c.rc.cuenta_nombre)}</small>`:""}</button>`).join("")}</div>`}
 function groupRev(){if(!NET){$("s-rev").innerHTML='<div class="empty">Cargando…</div>';loadNet(true).then(render);return}
  const ids=new Set(groupClubs().map(c=>c.id));const recs=[...NET.last.values()].filter(r=>ids.has(r.club_id));
  const by=recs.map(r=>({c:CLUBS.find(x=>x.id===r.club_id),r,ls:NET.L.filter(x=>x.recuento_id===r.id&&x.contado!=null&&x.cuadra===false)})).filter(x=>x.ls.length).sort((a,b)=>b.ls.length-a.ls.length);
  const just=x=>(x.just_tipo&&x.just_tipo!=="otro")||(x.motivo||"").trim();
  $("s-rev").innerHTML=`<h1>Diferencias · ${esc(CLUB==="*ALL"?"Todos los clubs":CLUB.slice(1))}</h1><p class="sub">Último recuento de cada club. Toca un club para entrar.</p>
  ${by.length?by.map(({c,r,ls})=>`<div class="gr"><button class="grh" data-sw="${c.id}" data-gorev="1"><b>${esc(c.nombre)}</b>${stPill({rc:r,pe:0})}<span class="mu">${ls.length} dif.</span></button>${ls.map(x=>{const d=x.contado-x.t;const re=Math.max(0,Math.abs(d)-(x.just_tipo?(x.just_uds||0):0));return`<div class="gri"><div class="im">${pic(x.producto)}</div><div><b>${esc(x.producto)}</b><span class="mu">Resamania ${x.t} · contado ${x.contado}</span><span class="${just(x)?"mu":"down"}">${just(x)?esc([x.just_tipo?JT[x.just_tipo]:"",(x.motivo||"").trim()].filter(Boolean).join(" · ")):"Sin justificar"}</span>${re?`<span class="down">Real: ${re} ud${re>1?"s":""}${showPrice()&&PRICE.has(x.producto)?" · "+money(re*PRICE.get(x.producto)):""}</span>`:""}</div><div class="d ${d<0?"down":"up"}">${d>0?"+":""}${d}</div></div>`}).join("")}</div>`).join(""):'<div class="card empty">Ninguna diferencia en estos clubs.</div>'}`}
-function netRows(clubs){const {last,L}=NET;return clubs.map(c=>{const rc=last.get(c.id);const ls=rc?L.filter(x=>x.recuento_id===rc.id):[];let k=0,f=0,s=0,o=0,pe=0,rl=0,e=0;for(const x of ls){if(x.contado==null){pe++;continue}if(x.cuadra===false){k++;const d=x.contado-x.t;d<0?f-=d:s+=d;const w=(x.just_tipo&&x.just_tipo!=="otro")||(x.motivo||"").trim();if(!w)o++;const re=Math.max(0,Math.abs(d)-(x.just_tipo?(x.just_uds||0):0));rl+=re;e+=re*(PRICE.get(x.producto)||0)}}return{...c,rc,n:ls.length,k,f,s,o,pe,rl,e,tot:f+s}})}
+function netRows(clubs){const {last,L}=NET;return clubs.map(c=>{const rc=last.get(c.id);const ls=rc?L.filter(x=>x.recuento_id===rc.id):[];let k=0,f=0,s=0,o=0,pe=0,rl=0,e=0,ar=0;for(const x of ls){if(x.contado==null){pe++;continue}if(x.cuadra===false){k++;const d=x.contado-x.t;d<0?f-=d:s+=d;if(NET.AR?.has(x.id)){ar++;continue}const w=(x.just_tipo&&x.just_tipo!=="otro")||(x.motivo||"").trim();if(!w)o++;const re=Math.max(0,Math.abs(d)-(x.just_tipo?(x.just_uds||0):0));rl+=re;e+=re*(PRICE.get(x.producto)||0)}}return{...c,rc,n:ls.length,k,f,s,o,pe,rl,e,ar,tot:f+s}})}
 let NV="mapa",STK=null,SSC="";
 /* stock de VAD de todos los clubs juntos: solo para verlo, sin cálculos de pedido */
 const city=n=>n.split(" - ")[0];
@@ -407,9 +418,10 @@ document.addEventListener("click",async e=>{const t=e.target;
  if(t.id==="scrim"){closeSheet();return}
  const b=t.closest("button");if(!b)return;
  if(b.dataset.go){if(b.dataset.go==="net")NET=null;if(b.dataset.go==="count"&&REC?.estado==="contando"&&!REC.cuenta_nombre&&isClub()){whoSheet(()=>go("count"));return}go(b.dataset.go);return}
- if(b.dataset.sw){CLUB=b.dataset.sw;await loadClub();if(b.dataset.gorev)go("rev");else render();return}
+ if(b.dataset.sw){CLUB=b.dataset.sw;VIEW=null;await loadClub();if(b.dataset.gorev)go("rev");else render();return}
  if(b.dataset.whoc){setWho(b.dataset.whoc==="__input"?$("whoN").value:b.dataset.whoc);return}
  if(b.dataset.nv){NV=b.dataset.nv;net();return}
+ if(b.dataset.hist!=null){VIEW=b.dataset.hist||null;await loadClub();go("rev");return}
  if(b.dataset.ssc!=null){SSC=b.dataset.ssc;net();return}
  if(b.dataset.copy){try{await navigator.clipboard.writeText(b.dataset.copy);toast("Copiado")}catch{toast("No se ha podido copiar",true)}return}
  if(b.dataset.inv){const a=NET.acc.find(x=>x.email===b.dataset.inv);const txt=invText(a);
@@ -477,7 +489,7 @@ document.addEventListener("input",e=>{const t=e.target;
   t.classList.add("saved");setTimeout(()=>t.classList.remove("saved"),900);const ci=$("cpinfo");if(ci){const np=CAT.filter(c=>!PRICE.has(c.p)).length;ci.innerHTML=`Precio de coste con IVA por producto. Solo lo ves tú. ${np?`Faltan ${np} sin precio.`:"Todos tienen precio."}`}},600)}});
 let jT=null;const pT={};
 document.addEventListener("change",async e=>{const t=e.target;if(t.dataset.reg){const r=ROWS.find(x=>x.id===t.dataset.reg);const v=t.checked;const {error}=await sb.from("lineas").update({regularizado:v}).eq("id",r.id);if(error){t.checked=!v;return fail(error)}r.regularizado=v;t.closest(".tk").classList.toggle("done",v);render()}});
-$("club").addEventListener("change",async e=>{CLUB=e.target.value;await loadClub();render()});
+$("club").addEventListener("change",async e=>{CLUB=e.target.value;VIEW=null;await loadClub();render()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("sheet").classList.contains("on"))closeSheet();if(e.key==="Enter"&&e.target.id==="cin"){e.preventDefault();document.querySelector('[data-sh="next"]').click()}});
 $("upF").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;const txt=await f.text();e.target.value="";
  try{const r=await upload(txt,f.name);go("home");$("hmsg").innerHTML=`<span style="color:var(--good)">Cargados ${r.n} productos (${r.con} con stock en Resamania)${r.un?` · ${r.un} con nombre de Resamania sin asociar`:""}. Ya podéis contar.</span>`}catch(err){fail(err)}});
