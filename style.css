@@ -275,3 +275,5 @@ input,select,textarea{background:#121214;border-color:#2a2a2d}
 .tc>b{font:700 18px var(--cond)}
 .tr{display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:start;font-size:13px}
 .tl{color:var(--mu)}.te{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.tm{overflow-wrap:anywhere;font-size:12.5px}
+input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0;accent-color:var(--y);flex:none}
+.addacc{margin-top:14px}.addacc summary{cursor:pointer;list-style:none}.addacc summary::after{content:" +";color:var(--y)}.addacc[open] summary{margin-bottom:10px}
