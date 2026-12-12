@@ -95,8 +95,8 @@ async function boot(){const {data:{session}}=await sb.auth.getSession();$("loadi
  if(error||!p||!p.activo){$("login").hidden=false;$("app").hidden=true;$("lge").textContent="Tu usuario no tiene acceso. Pídeselo a tu responsable.";await sb.auth.signOut();return}
  ME=p;$("login").hidden=true;$("app").hidden=false;
  const c=await sb.from("clubs").select("*").order("zona",{ascending:false}).order("nombre");CLUBS=c.data||[];
- const pr=await sb.from("productos").select("nombre,familia,img,alias,obligatorio").eq("activo",true);
- if(pr.data&&pr.data.length)setCat(pr.data.map(x=>({p:x.nombre,f:x.familia,img:x.img,al:x.alias,ob:x.obligatorio})));
+ const pr=await sb.from("productos").select("nombre,familia,img,alias,obligatorio,pack").eq("activo",true);
+ if(pr.data&&pr.data.length)setCat(pr.data.map(x=>({p:x.nombre,f:x.familia,img:x.img,al:x.alias,ob:x.obligatorio,pk:x.pack})));
  else if(ME.rol==="direccion"){const ins=CAT0.map(c=>({nombre:c.p,familia:c.f,img:c.img||null,alias:c.al||[]}));for(let i=0;i<ins.length;i+=100){const r=await sb.from("productos").insert(ins.slice(i,i+100));if(r.error){fail(r.error);break}}}
  if(isOwner()){const pz=await sb.from("precios").select("producto,coste,iva,pvp");if(!pz.error)setPrices(pz.data)}
  $("whoBox").hidden=isClub();$("tabNetL").textContent="Red y equipo";$("tabNet").hidden=!["direccion","district"].includes(ME.rol);
@@ -312,16 +312,44 @@ function groupRev(){if(!NET){$("s-rev").innerHTML='<div class="empty">Cargando�
  $("s-rev").innerHTML=`<h1>Diferencias · ${esc(CLUB==="*ALL"?"Todos los clubs":CLUB.slice(1))}</h1><p class="sub">Último recuento de cada club. Toca un club para entrar.</p>
  ${by.length?by.map(({c,r,ls})=>`<div class="gr"><button class="grh" data-sw="${c.id}" data-gorev="1"><b>${esc(c.nombre)}</b>${stPill({rc:r,pe:0})}<span class="mu">${ls.length} dif.</span></button>${ls.map(x=>{const d=x.contado-x.t;const re=Math.max(0,Math.abs(d)-(x.just_tipo?(x.just_uds||0):0));return`<div class="gri"><div class="im">${pic(x.producto)}</div><div><b>${esc(x.producto)}</b><span class="mu">Resamania ${x.t} · contado ${x.contado}</span><span class="${just(x)?"mu":"down"}">${just(x)?esc([x.just_tipo?JT[x.just_tipo]:"",(x.motivo||"").trim()].filter(Boolean).join(" · ")):"Sin justificar"}</span>${re?`<span class="down">Real: ${re} ud${re>1?"s":""}${showPrice()&&PRICE.has(x.producto)?" · "+money(re*PRICE.get(x.producto)):""}</span>`:""}</div><div class="d ${d<0?"down":"up"}">${d>0?"+":""}${d}</div></div>`}).join("")}</div>`).join(""):'<div class="card empty">Ninguna diferencia en estos clubs.</div>'}`}
 function netRows(clubs){const {last,L}=NET;return clubs.map(c=>{const rc=last.get(c.id);const ls=rc?L.filter(x=>x.recuento_id===rc.id):[];let k=0,f=0,s=0,o=0,pe=0,rl=0,e=0;for(const x of ls){if(x.contado==null){pe++;continue}if(x.cuadra===false){k++;const d=x.contado-x.t;d<0?f-=d:s+=d;const w=(x.just_tipo&&x.just_tipo!=="otro")||(x.motivo||"").trim();if(!w)o++;const re=Math.max(0,Math.abs(d)-(x.just_tipo?(x.just_uds||0):0));rl+=re;e+=re*(PRICE.get(x.producto)||0)}}return{...c,rc,n:ls.length,k,f,s,o,pe,rl,e,tot:f+s}})}
-let NV="mapa";
+let NV="mapa",STK=null,SSC="";
+/* stock de VAD de todos los clubs juntos: solo para verlo, sin cálculos de pedido */
+const city=n=>n.split(" - ")[0];
+const shortName=c=>{const a=c.nombre.split(" - ");return a.length>1&&CLUBS.filter(x=>city(x.nombre)===a[0]).length>1?a[1]:a[0]};
+async function loadStock(){const r=await sb.from("stock_actual").select("club_id,producto,familia,stock,fuente,fecha");STK=r.error?[]:r.data;if(tab==="net"&&NV==="stock")net()}
+function stockView(){if(!STK){loadStock();return'<div class="empty">Cargando…</div>'}
+ if(SSC===""&&isGroup())SSC=CLUB==="*ALL"?"":CLUB.slice(1);
+ const ents=[...new Set(CLUBS.map(c=>c.entidad).filter(Boolean))];
+ const cl=CLUBS.filter(c=>!SSC||c.entidad===SSC);const ids=new Set(cl.map(c=>c.id));
+ const M=new Map();const last=new Map();
+ for(const x of STK){if(!ids.has(x.club_id)||x.familia!=="VAD")continue;M.set(x.producto+"|"+x.club_id,x.stock);const l=last.get(x.club_id);if(!l||x.fecha>l.fecha)last.set(x.club_id,{fecha:x.fecha,fuente:x.fuente})}
+ const prods=[...new Set([...CAT.filter(c=>c.f==="VAD").map(c=>c.p),...STK.filter(x=>x.familia==="VAD"&&ids.has(x.club_id)).map(x=>x.producto)])];
+ const rows=prods.map(p=>{const v=cl.map(c=>M.get(p+"|"+c.id));const tot=v.reduce((a,b)=>a+(b||0),0);return{p,v,tot,has:v.some(x=>x!=null)}}).filter(r=>r.has||STK.length===0).sort((a,b)=>a.p.localeCompare(b.p,"es"));
+ const ago=f=>{const d=Math.floor((Date.now()-new Date(f))/864e5);return d<=0?"hoy":d===1?"ayer":`hace ${d} d`};
+ const chips=`<div class="chips" style="margin-bottom:10px"><button class="chip" data-ssc="" aria-pressed="${!SSC}">Todos<i>${CLUBS.length}</i></button>${ents.map(x=>`<button class="chip" data-ssc="${esc(x)}" aria-pressed="${SSC===x}">${esc(x)}<i>${CLUBS.filter(c=>c.entidad===x).length}</i></button>`).join("")}</div>`;
+ const head=`<p class="sub">Stock de VAD de cada club, todo junto. Se actualiza solo cuando un club carga su extracción de Resamania o cierra su recuento (entonces vale lo contado). También puedes subir aquí las extracciones que tengas.</p>
+  <div class="actions" style="margin:0 0 10px"><button class="btn y" data-act="upstk">Subir extracciones de Resamania</button></div>${chips}`;
+ if(!STK.length)return head+'<div class="card empty">Todavía no hay datos de stock. Sube las extracciones de Resamania de los clubs, o espera a que los clubs carguen la suya el domingo.</div>';
+ const tot=rows.reduce((a,r)=>a+r.tot,0);const val=showPrice()?rows.reduce((a,r)=>a+r.tot*(PRICE.get(r.p)||0),0):null;
+ return head+`<div class="kpis"><div class="kpi"><div class="v">${tot.toLocaleString("es-ES")}</div><div class="l">Unidades de VAD</div></div><div class="kpi"><div class="v">${last.size}/${cl.length}</div><div class="l">Clubs con datos</div></div>${val!=null?`<div class="kpi"><div class="v">${money(val)}</div><div class="l">Valor a coste con IVA</div></div>`:""}</div>
+ <div class="tw stk"><table><thead><tr><th class="sp">Producto</th><th>Total</th>${cl.map(c=>{const l=last.get(c.id);return`<th title="${esc(c.nombre)}">${esc(shortName(c))}<small>${l?(l.fuente==="recuento"?"contado ":"Resamania ")+ago(l.fecha):"sin datos"}</small></th>`}).join("")}</tr></thead>
+ <tbody>${rows.map(r=>{const c=CAT.find(x=>x.p===r.p);return`<tr><td class="sp"><div class="spn"><div class="im">${pic(r.p)}</div><div><b>${esc(r.p)}</b>${c?.pk?`<small>Caja de ${c.pk}</small>`:""}</div></div></td><td class="tt">${r.tot}</td>${r.v.map(x=>`<td class="${x==null?"mu":x===0?"z":""}">${x==null?"·":x}</td>`).join("")}</tr>`}).join("")}</tbody></table></div>`}
+async function uploadStock(files){let ok=[],ko=[];
+ for(const f of files){try{const txt=await f.text();const R=parseCSV(txt);const H=R[0].map(h=>h.trim().toLowerCase());const iS=H.indexOf("stock"),iN=H.indexOf("stockname"),iC=H.indexOf("club");
+  if(iS<0||iN<0)throw new Error("no es una extracción de stock");const fc=iC>=0?((R[1]||[])[iC]||""):"";const club=CLUBS.find(c=>NORM(fc).includes(c.clave_resamania));if(!club)throw new Error(`club «${fc||"?"}» no reconocido`);
+  const agg=new Map();for(const r of R.slice(1)){const raw=(r[iN]||"").replace(/\s+/g," ").trim();if(!raw)continue;const t=parseInt(r[iS],10)||0;const m=AL.get(NORM(raw))||CAT.find(c=>NORM(c.p)===NORM(raw));const key=m?m.p:raw;if(!agg.has(key))agg.set(key,{p:key,f:m?m.f:(/genix/i.test(raw)?"NUTRI":"VAD"),t:0});agg.get(key).t+=t}
+  const {error}=await sb.rpc("cargar_snapshot",{p_club:club.id,p_items:[...agg.values()]});if(error)throw error;ok.push(shortName(club))}catch(e){ko.push(`${f.name}: ${tr(e.message)}`)}}
+ STK=null;await loadStock();if(ok.length)toast(`Stock actualizado: ${ok.join(", ")}`);if(ko.length)toast(ko.join(" · "),true)}
 function net(){if(!NET){$("s-net").innerHTML='<div class="empty">Cargando…</div>';loadNet();return}
  const {acc}=NET;const rows=netRows(CLUBS);
  const T=rows.reduce((a,c)=>({f:a.f+c.f,s:a.s+c.s,o:a.o+c.o,e:a.e+c.e,pen:a.pen+(c.o?1:0),cl:a.cl+(c.rc&&c.rc.estado!=="contando"?1:0)}),{f:0,s:0,o:0,e:0,pen:0,cl:0});
  const reg=acc.filter(a=>a.reg).length;
- const seg=`<div class="seg" role="tablist">${[["mapa","Mapa"],["equipo",`Miembros · ${acc.length}`],["invitar",`Invitar${acc.length-reg?" · "+(acc.length-reg):""}`]].map(([k,l])=>`<button role="tab" data-nv="${k}" aria-selected="${NV===k}">${l}</button>`).join("")}</div>`;
+ const seg=`<div class="seg" role="tablist">${[["mapa","Mapa"],["stock","Stock VAD"],["equipo",`Miembros · ${acc.length}`],["invitar",`Invitar${acc.length-reg?" · "+(acc.length-reg):""}`]].map(([k,l])=>`<button role="tab" data-nv="${k}" aria-selected="${NV===k}">${l}</button>`).join("")}</div>`;
  let body="";
  if(NV==="mapa"){body=`<div class="globe-wrap"><div id="globe" class="globe" aria-label="Mapa de clubs"></div><div class="glg"><span><i class="afe"></i>AFE · ${CLUBS.filter(c=>c.entidad==="AFE").length}</span><span><i class="og"></i>Open Gym · ${CLUBS.filter(c=>c.entidad==="Open Gym").length}</span><span>${acc.length} miembros</span></div><div class="gtip" id="gtip" hidden></div></div>
   <div class="kpis"><div class="kpi"><div class="v">${T.cl}/${CLUBS.length}</div><div class="l">Cerrados</div></div><div class="kpi"><div class="v down">${T.f}</div><div class="l">Uds. que faltan</div></div><div class="kpi"><div class="v up">${T.s}</div><div class="l">Uds. que sobran</div></div><div class="kpi"><div class="v ${T.o?"down":""}">${T.o}</div><div class="l">Sin justificar · ${T.pen} clubs −25 %</div></div>${showPrice()?`<div class="kpi"><div class="v ${T.e?"down":""}">${money(T.e)}</div><div class="l">Reales a coste</div></div>`:""}</div>
   <h2>Clubs</h2><div class="tw"><table><thead><tr><th>Club</th><th>Fecha</th><th>Con dif.</th><th>Faltan</th><th>Sobran</th><th>Reales</th><th>Sin justificar</th>${showPrice()?"<th>€ reales</th>":""}<th>Estado</th></tr></thead><tbody>${rows.map(c=>`<tr data-club="${c.id}"><td><b>${esc(c.nombre)}</b> <small class="mu">${esc(c.entidad||"")}</small></td><td class="mu">${c.rc?new Date(c.rc.fecha+"T12:00").toLocaleDateString("es-ES",{day:"numeric",month:"numeric"}):"·"}</td><td>${c.k||"·"}</td><td class="${c.f?"down":"mu"}">${c.f||"·"}</td><td class="${c.s?"up":"mu"}">${c.s||"·"}</td><td class="${c.rl?"down":"mu"}">${c.rl||"·"}</td><td class="${c.o?"down":"mu"}">${c.o||"·"}</td>${showPrice()?`<td class="${c.e?"down":"mu"}">${c.e?money(c.e):"·"}</td>`:""}<td>${stPill(c)}</td></tr>`).join("")}</tbody></table></div>`}
+ if(NV==="stock")body=stockView();
  if(NV==="equipo"){const ORD=["direccion","district","manager","asistente","club","comercial"];
   const ROLOPT=[["club","Cuenta del club · correo del club, para todos los comerciales"],["asistente","Asistente · revisa y regulariza, no valida"],["manager","Manager · revisa y da el visto bueno"],...(isOwner()?[["district","Dirección · sus clubs, sin precios"],["direccion","Propietario · todo, con precios"]]:[])];
   const ents=[...new Set(CLUBS.map(c=>c.entidad).filter(Boolean))];
@@ -379,6 +407,7 @@ document.addEventListener("click",async e=>{const t=e.target;
  if(b.dataset.sw){CLUB=b.dataset.sw;await loadClub();if(b.dataset.gorev)go("rev");else render();return}
  if(b.dataset.whoc){setWho(b.dataset.whoc==="__input"?$("whoN").value:b.dataset.whoc);return}
  if(b.dataset.nv){NV=b.dataset.nv;net();return}
+ if(b.dataset.ssc!=null){SSC=b.dataset.ssc;net();return}
  if(b.dataset.copy){try{await navigator.clipboard.writeText(b.dataset.copy);toast("Copiado")}catch{toast("No se ha podido copiar",true)}return}
  if(b.dataset.inv){const a=NET.acc.find(x=>x.email===b.dataset.inv);const txt=invText(a);
   if(b.dataset.via==="wa"){open("https://wa.me/?text="+encodeURIComponent(txt),"_blank");return}
@@ -418,6 +447,7 @@ document.addEventListener("click",async e=>{const t=e.target;
  if(a==="up"){$("upF").click();return}
  if(a==="add"){addSheet();return}
  if(a==="who"){whoSheet(null);return}
+ if(a==="upstk"){let i=$("upS");if(!i){i=document.createElement("input");i.type="file";i.id="upS";i.multiple=true;i.accept=".csv,text/csv";i.hidden=true;document.body.appendChild(i);i.addEventListener("change",async e=>{const fs=[...e.target.files];e.target.value="";if(fs.length)await uploadStock(fs)})}i.click();return}
  if(a==="addp"){const n=$("pNom").value.trim();if(n.length<3)throw new Error("Pon nombre y apellido");const {error}=await sb.from("personas_club").upsert({club_id:CLUB,nombre:n,activo:true},{onConflict:"club_id,nombre"});if(error)throw error;await loadClub();render();toast(`${n} añadido`);return}
  if(a==="noconf"){CONF=false;render();return}
  if(a==="send"){const st=stats();if(st.pe){$("rmsg").innerHTML=`<span class="down">Faltan ${st.pe} productos por contar.</span>`;return}if(!REC.cuenta_nombre){whoSheet(()=>document.querySelector('[data-act="send"]')?.click());return}
