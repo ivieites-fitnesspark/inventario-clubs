@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Inventario BETA">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<title>Inventario BETA · Bolueta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<div class="betaline">Versión de prueba · Bilbao-Bolueta</div>
+<div class="loading" id="loading">Cargando…</div>
+
+<div class="login" id="login" hidden><div class="lg">
+  <div class="logo">INVENTARIO <span class="betab">BETA</span></div>
+  <p>Prueba en Bilbao-Bolueta · Recuento semanal de VAD y Nutri · Fitness Park</p>
+  <form id="lgf">
+    <label for="em">Correo</label><input id="em" type="email" autocomplete="username" required>
+    <label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password" required minlength="8">
+    <button class="btn y" id="lgb">Entrar</button>
+  </form>
+  <button class="lnk" id="lgm">Primera vez: crear mi contraseña</button>
+  <div class="er" id="lge"></div>
+</div></div>
+
+<div id="app" hidden>
+<header class="bar"><div class="bar-in">
+  <div class="logo">INVENTARIO <span class="betab">BETA</span><small>BOLUETA · PRUEBA</small></div>
+  <label class="clubsel" aria-label="Club"><select id="club"></select></label>
+  <div class="who" role="group" aria-label="Vista" id="whoBox"><button data-who="com">Comercial</button><button data-who="man">Manager</button></div>
+</div></header>
+<main>
+<section class="scr on" id="s-home"></section>
+<section class="scr" id="s-count">
+  <div class="tool">
+    <div class="srch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Buscar producto" autocomplete="off"></div>
+    <div class="chips" id="fchips"></div>
+  </div>
+  <div class="grid" id="grid"></div>
+</section>
+<section class="scr" id="s-rev"></section>
+<section class="scr" id="s-cat">
+  <div class="tool">
+    <div class="srch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="cq" type="search" placeholder="Buscar en el catálogo" autocomplete="off"></div>
+    <div class="chips" id="cchips"></div>
+  </div>
+  <div class="grid" id="cgrid"></div>
+</section>
+<section class="scr" id="s-net"></section>
+</main>
+<nav class="tabs" aria-label="Secciones"><div class="in">
+  <button data-go="home"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>Inicio</button>
+  <button data-go="count"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Contar<span class="bdg" id="b-count" hidden></span></button>
+  <button data-go="rev"><svg viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>Revisar<span class="bdg" id="b-rev" hidden></span></button>
+  <button data-go="cat"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Catálogo</button>
+  <button data-go="net" id="tabNet"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span id="tabNetL">Red</span></button>
+</div></nav>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Contar producto"><div class="grab"></div><div id="shc"></div></div>
+<input type="file" id="upF" accept=".csv,text/csv" hidden>
+</div>
+
+<script src="../catalogo.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
