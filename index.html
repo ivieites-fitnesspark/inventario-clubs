@@ -14,7 +14,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<link rel="stylesheet" href="style.css?v=c">
+<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="shell.css?v=13">
 </head>
 <body>
 <div class="loading" id="loading">Cargando…</div>
@@ -69,6 +70,7 @@
 </div>
 
 <script src="catalogo.js?v=c"></script>
-<script src="app.js?v=c"></script>
+<script src="app.js?v=13"></script>
+<script>addEventListener("click",e=>{if(e.target.closest("nav.tabs [data-go]"))requestAnimationFrame(()=>document.querySelector("main").scrollTo(0,0))});</script>
 </body>
 </html>
