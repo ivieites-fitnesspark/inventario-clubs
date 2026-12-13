@@ -216,13 +216,16 @@ document.addEventListener("focusout",e=>{if(e.target.id==="q"||e.target.id==="cq
 document.addEventListener("focusin",e=>{if(e.target.id==="q")count();if(e.target.id==="cq")cat()});
 
 /* quién cuenta hoy */
-function whoSheet(after){cur=null;const opts=PEOPLE.map(p=>`<button class="btn" data-whoc="${esc(p.nombre)}">${esc(p.nombre)}</button>`).join("");
- $("shc").innerHTML=`<h3 style="font:700 22px var(--cond);margin:0 0 4px">¿Quién cuenta hoy?</h3><p class="sub">El recuento queda firmado con tu nombre.</p><div class="whol">${opts}</div>
- <div class="frm" style="margin-top:10px"><input id="whoN" placeholder="${PEOPLE.length?"Otro nombre":"Tu nombre y apellido"}"><button class="btn y" data-whoc="__input">Empezar</button></div>`;
+function whoSheet(after){cur=null;const opts=PEOPLE.map(p=>`<button class="btn" data-whoc="${esc(p.nombre)}">${esc(p.nombre)}</button>`).join("");const ya=REC&&REC.cuenta_nombre;
+ $("shc").innerHTML=`<h3 style="font:700 22px var(--cond);margin:0 0 4px">${ya?"¿Quién sigue contando?":"¿Quién empieza el recuento?"}</h3><p class="sub">${ya?`Ya ha contado: <b>${esc(REC.cuenta_nombre)}</b>. Si sigues tú, pulsa tu nombre. Si entra otro compañero, elige el suyo: el recuento queda firmado por los dos y cada producto, con quien lo contó.`:"Antes de empezar, elige tu nombre. El recuento queda firmado por quien cuenta, y si lo sigue otro compañero, se añade su nombre."}</p><div class="whol">${opts}</div>
+ <div class="frm" style="margin-top:10px"><input id="whoN" placeholder="${PEOPLE.length?"Otro nombre":"Tu nombre y apellido"}"><button class="btn y" data-whoc="__input">${ya?"Seguir":"Empezar"}</button></div>`;
  whoAfter=after;$("scrim").classList.add("on");$("sheet").classList.add("on")}
 let whoAfter=null;
+const needWho=()=>isClub()&&REC?.estado==="contando"&&!(WHO&&WHO_REC===REC.id);
+let WHO=null,WHO_REC=null;
 async function setWho(n){n=(n||"").trim();if(n.length<3){toast("Pon tu nombre y apellido",true);return}
- const {error}=await sb.from("recuentos").update({cuenta_nombre:n}).eq("id",REC.id);if(error)return fail(error);REC.cuenta_nombre=n;$("scrim").classList.remove("on");$("sheet").classList.remove("on");const a=whoAfter;whoAfter=null;if(a)a();else render()}
+ const prev=(REC.cuenta_nombre||"").split(" · ").filter(Boolean);const all=prev.includes(n)?prev:[...prev,n];const cn=all.join(" · ");
+ if(cn!==REC.cuenta_nombre){const {error}=await sb.from("recuentos").update({cuenta_nombre:cn}).eq("id",REC.id);if(error)return fail(error);REC.cuenta_nombre=cn}WHO=n;WHO_REC=REC.id;$("scrim").classList.remove("on");$("sheet").classList.remove("on");const a=whoAfter;whoAfter=null;if(a)a();else render()}
 
 /* sheet */
 const editable=()=>REC&&!VIEW&&(REC.estado==="contando"||(REC.estado==="enviado"&&canTeo())||ME.rol==="direccion");
@@ -235,7 +238,7 @@ function sheetRender(){const r=ROWS.find(x=>x.id===cur);if(!r)return;const p=pen
  ${ed?`<div class="quick"><button class="btn sm" data-k="5">+5</button><button class="btn sm" data-k="10">+10</button><button class="btn sm" data-k="0">Hay 0</button></div>`:""}
  ${ed&&!p&&REC.estado==="contando"?`<div class="addm"><span>¿Hay más en otro sitio (almacén, vitrina)?</span><div class="frm"><input id="addn" inputmode="numeric" pattern="[0-9]*" placeholder="Unidades"><button class="btn sm y" data-act="sumar">Sumar a las ${r.contado}</button></div></div>`:""}
  ${canTeo()&&r.recontado?`<div class="mu" style="margin:6px 0">Recontado: primer conteo ${r.contado_1??"—"} → ahora ${r.contado??"—"}</div>`:""}
- ${canTeo()?`<div class="mgr"><div><b>${tt(r)}</b><span>Resamania</span></div><div><b>${p?"—":r.contado}</b><span>Contado</span></div><div><b class="${d<0?"down":d>0?"up":""}">${p?"—":(d>0?"+":"")+d}</b><span>Diferencia</span></div></div>`:""}
+ ${canTeo()?`<div class="mgr"><div><b>${tt(r)}</b><span>Resamania</span></div><div><b>${p?"—":r.contado}</b><span>Contado</span></div><div><b class="${d<0?"down":d>0?"up":""}">${p?"—":(d>0?"+":"")+d}</b><span>Diferencia</span></div></div>${r.contado_nombre?`<div class="mu" style="margin:6px 0">Contado por <b>${esc(r.contado_nombre)}</b></div>`:""}`:""}
  <div class="res" id="res">${resHTML(r)}</div>
  <div class="why" ${ko(r)&&!isArr(r)&&!hideRes()?"":"hidden"}><b class="jl">¿Por qué no cuadra?</b><div class="jt">${Object.entries(JT).map(([k,l])=>`<button class="chip" data-jt="${k}" aria-pressed="${r.just_tipo===k}" ${edj?"":"disabled"}>${l}</button>`).join("")}</div>
   <div class="ju" ${r.just_tipo?"":"hidden"}><label for="jud">Unidades que explica</label><input id="jud" inputmode="numeric" pattern="[0-9]*" value="${r.just_uds??""}" placeholder="0" ${edj?"":"disabled"}></div>
@@ -244,7 +247,7 @@ function sheetRender(){const r=ROWS.find(x=>x.id===cur);if(!r)return;const p=pen
  ${canTeo()?`<div class="why" style="margin-top:8px" ${ko(r)?"":"hidden"}><textarea id="ntx" class="done" placeholder="Nota del manager (opcional)">${esc(r.nota_manager||"")}</textarea></div>`:""}
  <div class="sh-nav"><button class="btn" data-sh="close">Cerrar</button><button class="btn y" data-sh="next">${edj?"Guardar y siguiente →":"Siguiente →"}</button></div>`}
 let saveT=null;
-async function saveCount(v){const r=ROWS.find(x=>x.id===cur);const wasP=r._sv==null;const upd={contado:v};if(blind()&&REC.estado==="contando"&&!hideRes()&&r._sv!=null&&!r.recontado&&r.cuadra===false){upd.contado_1=r._sv;upd.recontado=true;r._rc=true}const {data,error}=await sb.from("lineas").update(upd).eq("id",r.id).select("contado,cuadra").single();
+async function saveCount(v){const r=ROWS.find(x=>x.id===cur);if(needWho()){closeSheet();whoSheet(()=>go("count"));return}const wasP=r._sv==null;const upd={contado:v};if(WHO&&v!=null){upd.contado_nombre=WHO;r.contado_nombre=WHO}if(blind()&&REC.estado==="contando"&&!hideRes()&&r._sv!=null&&!r.recontado&&r.cuadra===false){upd.contado_1=r._sv;upd.recontado=true;r._rc=true}const {data,error}=await sb.from("lineas").update(upd).eq("id",r.id).select("contado,cuadra").single();
  if(error){fail(error);return}r.contado=data.contado;r.cuadra=data.cuadra;r._sv=data.contado;if(upd.recontado){r.recontado=true;r.contado_1=upd.contado_1}await loadArr();if(data.contado!=null){pop($("cin"),10);if(wasP&&!ROWS.some(x=>x._sv==null)){celebrate();toast("¡Todo contado! Ahora revisa las diferencias")}}if(cur===r.id){$("res").innerHTML=resHTML(r);document.querySelector("#shc .why").hidden=!ko(r)||isArr(r);const n=document.querySelectorAll("#shc .why")[1];if(n)n.hidden=!ko(r);
   if(canTeo()){const m=document.querySelectorAll(".mgr b");const d=r.contado==null?0:r.contado-tt(r);m[1].textContent=r.contado??"—";m[2].textContent=r.contado==null?"—":(d>0?"+":"")+d;m[2].className=d<0?"down":d>0?"up":""}}}
 function setCount(v,now){const r=ROWS.find(x=>x.id===cur);r.contado=v;const i=$("cin");if(i&&document.activeElement!==i)i.value=v??"";clearTimeout(saveT);saveT=setTimeout(()=>saveCount(v),now?0:450)}
@@ -438,7 +441,7 @@ document.addEventListener("click",async e=>{const t=e.target;
  const tr=t.closest("tr[data-club]");if(tr){CLUB=tr.dataset.club;await loadClub();go("home");return}
  if(t.id==="scrim"){closeSheet();return}
  const b=t.closest("button");if(!b)return;
- if(b.dataset.go){if(b.dataset.go==="net")NET=null;if(b.dataset.go==="count"&&REC?.estado==="contando"&&!REC.cuenta_nombre&&isClub()){whoSheet(()=>go("count"));return}go(b.dataset.go);return}
+ if(b.dataset.go){if(b.dataset.go==="net")NET=null;if(b.dataset.go==="count"&&needWho()){whoSheet(()=>go("count"));return}go(b.dataset.go);return}
  if(b.dataset.sw){CLUB=b.dataset.sw;VIEW=null;await loadClub();if(b.dataset.gorev)go("rev");else render();return}
  if(b.dataset.whoc){setWho(b.dataset.whoc==="__input"?$("whoN").value:b.dataset.whoc);return}
  if(b.dataset.nv){NV=b.dataset.nv;net();return}
@@ -482,7 +485,7 @@ document.addEventListener("click",async e=>{const t=e.target;
  const a=b.dataset.act;if(!a)return;
  try{
  if(a==="up"){$("upF").click();return}
-  if(a==="sumar"){const r=ROWS.find(x=>x.id===cur);const n=parseInt($("addn").value,10);if(!r||!(n>0))return toast("Pon cuántas unidades más has encontrado",true);clearTimeout(saveT);const {data,error}=await sb.rpc("sumar_conteo",{p_linea:r.id,p_n:n});if(error)return fail(error);const d=Array.isArray(data)?data[0]:data;r.contado=d.contado;r.cuadra=d.cuadra;r._sv=d.contado;pop($("cin"),10);toast(`Sumadas ${n}: ahora ${d.contado}`);sheetRender();render();return}
+  if(a==="sumar"){const r=ROWS.find(x=>x.id===cur);const n=parseInt($("addn").value,10);if(!r||!(n>0))return toast("Pon cuántas unidades más has encontrado",true);clearTimeout(saveT);if(needWho()){closeSheet();whoSheet(()=>go("count"));return}const {data,error}=await sb.rpc("sumar_conteo",{p_linea:r.id,p_n:n});if(error)return fail(error);if(WHO){await sb.from("lineas").update({contado_nombre:WHO}).eq("id",r.id);r.contado_nombre=WHO}const d=Array.isArray(data)?data[0]:data;r.contado=d.contado;r.cuadra=d.cuadra;r._sv=d.contado;pop($("cin"),10);toast(`Sumadas ${n}: ahora ${d.contado}`);sheetRender();render();return}
  if(a==="add"){addSheet();return}
  if(a==="who"){whoSheet(null);return}
  if(a==="upstk"){let i=$("upS");if(!i){i=document.createElement("input");i.type="file";i.id="upS";i.multiple=true;i.accept=".csv,text/csv";i.hidden=true;document.body.appendChild(i);i.addEventListener("change",async e=>{const fs=[...e.target.files];e.target.value="";if(fs.length)await uploadStock(fs)})}i.click();return}
