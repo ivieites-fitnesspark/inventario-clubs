@@ -70,7 +70,8 @@
 <input type="file" id="upF" accept=".csv,text/csv" hidden>
 </div>
 
-<script src="../catalogo.js?v=1"></script>
+<script src="../catalogo.js?v=2"></script>
+<script>if(!window.CATDATA)document.write('<script src="../catalogo.js?r='+Date.now()+'"><\/script>')</script>
 <script src="app.js?v=14"></script>
 <script>addEventListener("click",e=>{if(e.target.closest("nav.tabs [data-go]"))requestAnimationFrame(()=>document.querySelector("main").scrollTo(0,0))});</script>
 </body>
